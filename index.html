@@ -3,7 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>VCIP-Roster</title>
+    <title>VCIP-Roster · Operations Shift & Checker/Maker Portal</title>
+    <meta property="og:title" content="VCIP-Roster · Operations Shift & Checker/Maker Portal" />
+    <meta property="og:description" content="Live VCIP Team Roster, Checker/Maker Planner & Week-Off Portal" />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#090d16" />
+    <link id="app-favicon" rel="icon" type="image/png" href="" />
+    <link id="app-apple-icon" rel="apple-touch-icon" href="" />
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- React 18 & Babel Standalone -->
@@ -280,6 +286,14 @@
         return formatUtcIso(dt);
       }
 
+      function getStrictlyNextMondayIso(baseIso) {
+        const dt = parseIsoUtc(baseIso);
+        const day = dt.getUTCDay();
+        const diff = day === 0 ? 1 : 8 - day;
+        dt.setUTCDate(dt.getUTCDate() + diff);
+        return formatUtcIso(dt);
+      }
+
       function generateCalendarDates(startIso, endIso) {
         const out = [];
         let cursor = parseIsoUtc(startIso);
@@ -309,7 +323,7 @@
       }
 
       const INITIAL_TODAY_ISO = getLiveTodayIso();
-      const DEFAULT_NEXT_WEEK_ISO = getUpcomingMondayIso(INITIAL_TODAY_ISO);
+      const DEFAULT_NEXT_WEEK_ISO = getStrictlyNextMondayIso(INITIAL_TODAY_ISO);
 
       const INITIAL_AGENTS = [];
 
@@ -423,6 +437,27 @@
         const trimmed = String(raw || '').trim().toLowerCase();
         if (!trimmed) return '';
         return trimmed.includes('@') ? trimmed : `${trimmed}@razorpay.com`;
+      }
+
+      function buildVcipEmblemDataUrl() {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+          <defs>
+            <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#262930"/>
+              <stop offset="100%" stop-color="#14161a"/>
+            </linearGradient>
+            <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ffffff"/>
+              <stop offset="50%" stop-color="#cbd5e1"/>
+              <stop offset="100%" stop-color="#64748b"/>
+            </linearGradient>
+          </defs>
+          <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)" stroke="#3f4451" stroke-width="3"/>
+          <circle cx="43" cy="64" r="24" fill="#94a3b8"/>
+          <path d="M27 52 C35 44, 48 46, 48 56 C48 64, 34 62, 34 70 C34 78, 49 78, 57 70 C54 81, 40 85, 29 77 C21 71, 20 59, 27 52 Z" fill="#1b1d22"/>
+          <path d="M74 42 L83 42 L93 74 L103 42 L112 42 L97 86 L89 86 Z" fill="url(#metal)"/>
+        </svg>`;
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
       }
 
       function getAgentKey(ag) {
@@ -1117,6 +1152,12 @@
         // Theme & Navigation
         const [isDayTheme, setIsDayTheme] = useState(Boolean(saved?.isDayTheme));
         const [activeTab, setActiveTab] = useState('overview');
+        const [brandLogo, setBrandLogo] = useState(() => ({
+          preset: saved?.brandLogo?.preset || 'vcip-blue',
+          text: saved?.brandLogo?.text || 'V',
+          color: saved?.brandLogo?.color || '#2563eb',
+          imageUrl: saved?.brandLogo?.imageUrl || ''
+        }));
 
         // Live Clock & Midnight Rollover (12:00 AM IST)
         const [tickNow, setTickNow] = useState(() => Date.now());
@@ -1289,7 +1330,7 @@
         const [rosterMonthKey, setRosterMonthKey] = useState(() => todayIso.slice(0, 7));
         const [rosterSearch, setRosterSearch] = useState('');
         const [monthlyCheckerTarget, setMonthlyCheckerTarget] = useState(2);
-        const [rebalanceMonthScope, setRebalanceMonthScope] = useState('future');
+        const [rebalanceMonthScope, setRebalanceMonthScope] = useState('next_week');
 
         // Weekly Board & Editable Next-Week Planner State
         const [plannerTabMode, setPlannerTabMode] = useState('board');
@@ -1355,6 +1396,12 @@
         const [swapAgentB, setSwapAgentB] = useState('');
         const [swapDateIso, setSwapDateIso] = useState(DEFAULT_NEXT_WEEK_ISO);
 
+        const [showLogoModal, setShowLogoModal] = useState(false);
+        const [logoTextDraft, setLogoTextDraft] = useState('V');
+        const [logoColorDraft, setLogoColorDraft] = useState('#2563eb');
+        const [logoImageUrlDraft, setLogoImageUrlDraft] = useState('');
+        const logoFileInputRef = useRef(null);
+
         // Break & Request Form States
         const [breakPersonId, setBreakPersonId] = useState('');
         const [breakType, setBreakType] = useState('Tea / Bio Break');
@@ -1372,7 +1419,7 @@
         const [revokeVerifyEmail, setRevokeVerifyEmail] = useState('');
 
         const nextWeekWindow = useMemo(() => {
-          const startIso = getUpcomingMondayIso(todayIso);
+          const startIso = getStrictlyNextMondayIso(todayIso);
           const endIso = addDaysIso(startIso, 6);
           const startDt = parseIsoUtc(startIso);
           const endDt = parseIsoUtc(endIso);
@@ -1384,6 +1431,66 @@
           ).padStart(2, '0')}-${MONTHS_SHORT[endDt.getUTCMonth()]}-${endDt.getUTCFullYear()}`;
           return { startIso, endIso, label: `${startStr} to ${endStr}` };
         }, [todayIso]);
+
+        // Dynamically render crisp browser tab favicon & Apple touch icon whenever brandLogo changes
+        useEffect(() => {
+          const applyFaviconHref = (href) => {
+            if (!href) return;
+            const fav = document.getElementById('app-favicon');
+            const apple = document.getElementById('app-apple-icon');
+            if (fav) fav.setAttribute('href', href);
+            if (apple) apple.setAttribute('href', href);
+          };
+
+          const drawCanvasIcon = () => {
+            try {
+              const canvas = document.createElement('canvas');
+              canvas.width = 128;
+              canvas.height = 128;
+              const ctx = canvas.getContext('2d');
+              if (!ctx) return;
+
+              const bg = brandLogo.color || '#2563eb';
+              ctx.fillStyle = bg;
+              ctx.beginPath();
+              ctx.roundRect(6, 6, 116, 116, 28);
+              ctx.fill();
+
+              // Subtle top gloss
+              const grad = ctx.createLinearGradient(0, 0, 128, 128);
+              grad.addColorStop(0, 'rgba(255,255,255,0.24)');
+              grad.addColorStop(1, 'rgba(0,0,0,0.18)');
+              ctx.fillStyle = grad;
+              ctx.beginPath();
+              ctx.roundRect(6, 6, 116, 116, 28);
+              ctx.fill();
+
+              // Live status dot
+              ctx.fillStyle = '#34d399';
+              ctx.beginPath();
+              ctx.arc(98, 30, 11, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Monogram text
+              const label = (brandLogo.text || 'V').trim().slice(0, 3).toUpperCase();
+              ctx.fillStyle = '#ffffff';
+              ctx.font = `900 ${label.length >= 3 ? 44 : label.length === 2 ? 56 : 68}px Inter, system-ui, sans-serif`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(label, 64, 68);
+
+              applyFaviconHref(canvas.toDataURL('image/png'));
+            } catch {
+              // Ignore canvas fallback errors
+            }
+          };
+
+          if (brandLogo.imageUrl) {
+            applyFaviconHref(brandLogo.imageUrl);
+          } else {
+            drawCanvasIcon();
+          }
+        }, [brandLogo]);
 
         const showToast = (msg) => {
           setToastMsg(msg);
@@ -1479,6 +1586,9 @@
                 if (Array.isArray(data.requests)) setRequests(data.requests);
                 if (Array.isArray(data.activityLog)) setActivityLog(data.activityLog);
                 if (typeof data.minRequiredHC === 'number') setMinRequiredHC(data.minRequiredHC);
+                if (data.brandLogo && typeof data.brandLogo === 'object') {
+                  setBrandLogo((prev) => ({ ...prev, ...data.brandLogo }));
+                }
               }
               hasLoadedRemoteRef.current = true;
               setCloudSyncState('synced');
@@ -1508,6 +1618,7 @@
             requests,
             activityLog,
             minRequiredHC,
+            brandLogo,
             updatedAtMs: Date.now()
           };
 
@@ -1573,7 +1684,8 @@
           breakLogs,
           requests,
           activityLog,
-          minRequiredHC
+          minRequiredHC,
+          brandLogo
         ]);
 
         // Persist session login
@@ -1587,25 +1699,22 @@
         }, [currentUserEmail, isAdminVerified]);
 
         // ============================================================================
-        // STRICT VIEW-ONLY vs FULL ADMIN vs POST-PUBLISH FUTURE ROSTER EDIT PERMISSIONS
+        // PERMISSIONS, VISIBILITY & CELL MUTATION HELPERS
         // ============================================================================
-        const matchedAdminRecord = useMemo(() => {
-          const e = normalizeWorkEmail(currentUserEmail);
-          if (!e || !isAdminVerified) return null;
-          return admins.find((a) => a.email.toLowerCase() === e) || null;
-        }, [admins, currentUserEmail, isAdminVerified]);
-
         const isFullAdmin = useMemo(() => {
-          if (!matchedAdminRecord) return false;
-          return matchedAdminRecord.accessScope !== 'future';
-        }, [matchedAdminRecord]);
+          const e = normalizeWorkEmail(currentUserEmail);
+          if (!e || !isAdminVerified) return false;
+          return admins.some((a) => a.email.toLowerCase() === e && a.accessScope !== 'future');
+        }, [admins, currentUserEmail, isAdminVerified]);
 
         const isFutureEditor = useMemo(() => {
           const e = normalizeWorkEmail(currentUserEmail);
-          if (!e || !isAdminVerified) return false;
-          if (matchedAdminRecord?.accessScope === 'future') return true;
-          return Boolean(futureRosterAccess[e]);
-        }, [matchedAdminRecord, currentUserEmail, isAdminVerified, futureRosterAccess]);
+          if (!e || !isAdminVerified || isFullAdmin) return false;
+          return (
+            Boolean(futureRosterAccess[e]) ||
+            admins.some((a) => a.email.toLowerCase() === e && a.accessScope === 'future')
+          );
+        }, [admins, currentUserEmail, isAdminVerified, isFullAdmin, futureRosterAccess]);
 
         const isAdminSession = isFullAdmin;
         const canEditRoster = isFullAdmin || isFutureEditor;
@@ -1616,78 +1725,18 @@
           return false;
         };
 
-        const visibleAgents = useMemo(() => agents, [agents]);
-
-        const visibleBreakLogs = useMemo(() => breakLogs, [breakLogs]);
-
-        const visibleRequests = useMemo(() => requests, [requests]);
+        const visibleAgents = agents;
+        const visibleBreakLogs = breakLogs;
+        const visibleRequests = requests;
 
         const nonAdminAgents = useMemo(() => {
-          const adminEmails = new Set(admins.map((a) => a.email.toLowerCase()));
-          return agents.filter((ag) => !adminEmails.has(ag.email.toLowerCase()));
+          const adminEmails = new Set(
+            admins
+              .filter((a) => a.accessScope !== 'future')
+              .map((a) => a.email.toLowerCase())
+          );
+          return agents.filter((ag) => !adminEmails.has((ag.email || '').toLowerCase()));
         }, [agents, admins]);
-
-        const getCell = (agentKey, iso) => {
-          const ag = agents.find((a) => getAgentKey(a) === agentKey);
-          const code = ag?.schedule?.[iso] || '';
-          const role = isWorkingCode(code) ? roleAssignments[`${agentKey}_${iso}`] || 'M' : '';
-          return { code, role };
-        };
-
-        const applySingleCellUpdate = (agentKey, iso, nextCode, nextRole) => {
-          if (!canEditDate(iso)) {
-            showToast(
-              isFutureEditor
-                ? 'Future Roster Editor Access: Past dates are locked. You can edit today and future dates.'
-                : 'View-Only Mode: Unlock Edit Access to make changes.'
-            );
-            return;
-          }
-          markMutated();
-          setAgents((prev) =>
-            prev.map((ag) => {
-              if (getAgentKey(ag) !== agentKey) return ag;
-              const nextSched = { ...(ag.schedule || {}) };
-              if (!nextCode) delete nextSched[iso];
-              else nextSched[iso] = nextCode;
-              return { ...ag, schedule: nextSched };
-            })
-          );
-          setRoleAssignments((prev) => {
-            const next = { ...prev };
-            const key = `${agentKey}_${iso}`;
-            if (isWorkingCode(nextCode)) next[key] = nextRole || 'M';
-            else delete next[key];
-            return next;
-          });
-        };
-
-        const applyDateRangeUpdate = (agentKey, dateIsos, nextCode, nextRole) => {
-          if (!canEditRoster || !dateIsos || dateIsos.length === 0) return;
-          const editableIsos = dateIsos.filter((iso) => canEditDate(iso));
-          if (editableIsos.length === 0) return;
-          markMutated();
-          setAgents((prev) =>
-            prev.map((ag) => {
-              if (getAgentKey(ag) !== agentKey) return ag;
-              const nextSched = { ...(ag.schedule || {}) };
-              editableIsos.forEach((iso) => {
-                if (!nextCode) delete nextSched[iso];
-                else nextSched[iso] = nextCode;
-              });
-              return { ...ag, schedule: nextSched };
-            })
-          );
-          setRoleAssignments((prev) => {
-            const next = { ...prev };
-            editableIsos.forEach((iso) => {
-              const key = `${agentKey}_${iso}`;
-              if (isWorkingCode(nextCode)) next[key] = nextRole || 'M';
-              else delete next[key];
-            });
-            return next;
-          });
-        };
 
         const logActivity = (action, detail) => {
           const actor = currentUserEmail || 'System';
@@ -1704,8 +1753,69 @@
           ]);
         };
 
+        const getCell = (agentKey, iso) => {
+          const ag = agents.find((a) => getAgentKey(a) === agentKey || a.empId === agentKey);
+          const resolvedKey = ag ? getAgentKey(ag) : agentKey;
+          const code = ag?.schedule?.[iso] || '';
+          const role = isWorkingCode(code) ? roleAssignments[`${resolvedKey}_${iso}`] || 'M' : '';
+          return { code, role };
+        };
+
+        const applySingleCellUpdate = (agentKey, iso, nextCode, nextRole) => {
+          if (!canEditDate(iso)) {
+            showToast('View-Only Mode: Unlock Admin or Future Roster Edit Access to edit.');
+            return;
+          }
+          markMutated();
+          const targetAg = agents.find((a) => getAgentKey(a) === agentKey || a.empId === agentKey);
+          const resolvedKey = targetAg ? getAgentKey(targetAg) : agentKey;
+          setAgents((prev) =>
+            prev.map((ag) => {
+              if (getAgentKey(ag) !== resolvedKey) return ag;
+              const nextSched = { ...(ag.schedule || {}) };
+              if (!nextCode) delete nextSched[iso];
+              else nextSched[iso] = nextCode;
+              return { ...ag, schedule: nextSched };
+            })
+          );
+          setRoleAssignments((prev) => {
+            const next = { ...prev };
+            const key = `${resolvedKey}_${iso}`;
+            if (isWorkingCode(nextCode)) next[key] = nextRole || 'M';
+            else delete next[key];
+            return next;
+          });
+        };
+
+        const applyDateRangeUpdate = (agentKey, dateIsos, nextCode, nextRole = '') => {
+          if (!Array.isArray(dateIsos) || dateIsos.length === 0) return;
+          markMutated();
+          const targetAg = agents.find((a) => getAgentKey(a) === agentKey || a.empId === agentKey);
+          const resolvedKey = targetAg ? getAgentKey(targetAg) : agentKey;
+          setAgents((prev) =>
+            prev.map((ag) => {
+              if (getAgentKey(ag) !== resolvedKey) return ag;
+              const nextSched = { ...(ag.schedule || {}) };
+              dateIsos.forEach((iso) => {
+                if (!nextCode) delete nextSched[iso];
+                else nextSched[iso] = nextCode;
+              });
+              return { ...ag, schedule: nextSched };
+            })
+          );
+          setRoleAssignments((prev) => {
+            const next = { ...prev };
+            dateIsos.forEach((iso) => {
+              const key = `${resolvedKey}_${iso}`;
+              if (isWorkingCode(nextCode)) next[key] = nextRole || 'M';
+              else delete next[key];
+            });
+            return next;
+          });
+        };
+
         // ============================================================================
-        // REBALANCE CHECKER / MAKER FOR SELECTED WEEK
+        // REBALANCE CHECKER / MAKER (STRICTLY PROTECTS CURRENT / PAST DATA)
         // ============================================================================
         const boardWeekDates = useMemo(() => {
           return Array.from({ length: 7 }, (_, i) => {
@@ -1718,29 +1828,20 @@
           });
         }, [boardWeekStartIso]);
 
-        const handleRebalanceCheckerMaker = () => {
-          if (!canEditRoster) {
-            showToast('Unlock Admin or Future Edit Access to rebalance Checker/Maker shifts.');
-            return;
-          }
-          const editableDates = boardWeekDates.filter((d) => canEditDate(d.iso));
-          if (editableDates.length === 0) {
-            showToast('All dates in this past week are locked. Navigate to today or a future week to rebalance.');
-            return;
-          }
+        const rebalanceDateListRoles = (dateIsos, targetCheckerCount, activityTitle, activityDetail) => {
           markMutated();
-          const targetC = Math.max(0, Math.min(agents.length, Number(dailyCheckerTarget) || 0));
+          const targetC = Math.max(0, Math.min(agents.length, Number(targetCheckerCount) || 0));
           const checkerCounts = {};
           agents.forEach((ag) => {
             checkerCounts[getAgentKey(ag)] = 0;
           });
 
           const nextRoles = { ...roleAssignments };
-          editableDates.forEach((d, dayIdx) => {
+          dateIsos.forEach((iso, dayIdx) => {
             const workingAgents = agents.filter((ag) => {
               const agKey = getAgentKey(ag);
-              const code = ag.schedule?.[d.iso] || '';
-              const existingRole = nextRoles[`${agKey}_${d.iso}`] || 'M';
+              const code = ag.schedule?.[iso] || '';
+              const existingRole = nextRoles[`${agKey}_${iso}`] || 'M';
               return isWorkingCode(code) && existingRole !== 'TR';
             });
 
@@ -1757,7 +1858,7 @@
             const chosenCheckers = new Set(sorted.slice(0, targetC).map((a) => getAgentKey(a)));
             workingAgents.forEach((ag) => {
               const agKey = getAgentKey(ag);
-              const key = `${agKey}_${d.iso}`;
+              const key = `${agKey}_${iso}`;
               if (chosenCheckers.has(agKey)) {
                 nextRoles[key] = 'C';
                 checkerCounts[agKey] = (checkerCounts[agKey] || 0) + 1;
@@ -1768,11 +1869,62 @@
           });
 
           setRoleAssignments(nextRoles);
-          logActivity(
-            'Checker/Maker Rebalanced',
-            `Week of ${editableDates[0].label} (${editableDates.length} day(s)) · Target ${targetC} Checkers/day`
+          logActivity(activityTitle, activityDetail);
+        };
+
+        const handleRebalanceNextWeekSafe = (customTarget = null) => {
+          if (!canEditRoster) {
+            showToast('Unlock Admin or Future Edit Access to rebalance next week.');
+            return;
+          }
+          const nextMonIso = getStrictlyNextMondayIso(todayIso);
+          const nextWeekIsos = Array.from({ length: 7 }, (_, i) => addDaysIso(nextMonIso, i)).filter(
+            (iso) => iso > todayIso && canEditDate(iso)
           );
-          showToast(`Rebalanced Maker & Checker shifts (${targetC} Checkers/day)!`);
+          if (nextWeekIsos.length === 0) {
+            showToast('No editable dates found for next week.');
+            return;
+          }
+          const targetC =
+            customTarget !== null ? Number(customTarget) || 0 : Number(dailyCheckerTarget) || 0;
+          rebalanceDateListRoles(
+            nextWeekIsos,
+            targetC,
+            'Next Week Rebalanced (Current Data Protected)',
+            `Next Week ${nextWeekIsos[0]} to ${nextWeekIsos[nextWeekIsos.length - 1]} · Target ${targetC} Checkers/day`
+          );
+          setBoardWeekStartIso(nextMonIso);
+          setRosterMonthKey(nextMonIso.slice(0, 7));
+          showToast(
+            `Rebalanced Next Week (${nextWeekIsos[0]} to ${
+              nextWeekIsos[nextWeekIsos.length - 1]
+            })! Current data was NOT changed.`
+          );
+        };
+
+        const handleRebalanceCheckerMaker = () => {
+          if (!canEditRoster) {
+            showToast('Unlock Admin or Future Edit Access to rebalance Checker/Maker shifts.');
+            return;
+          }
+          // Strictly protect today and all past dates so current data is never modified
+          const strictlyFutureWeekDates = boardWeekDates.filter(
+            (d) => d.iso > todayIso && canEditDate(d.iso)
+          );
+          if (strictlyFutureWeekDates.length === 0) {
+            handleRebalanceNextWeekSafe(dailyCheckerTarget);
+            return;
+          }
+          const targetC = Math.max(0, Math.min(agents.length, Number(dailyCheckerTarget) || 0));
+          rebalanceDateListRoles(
+            strictlyFutureWeekDates.map((d) => d.iso),
+            targetC,
+            'Checker/Maker Rebalanced (Future Dates Only)',
+            `Starting ${strictlyFutureWeekDates[0].label} (${strictlyFutureWeekDates.length} day(s)) · Target ${targetC} Checkers/day`
+          );
+          showToast(
+            `Rebalanced ${strictlyFutureWeekDates.length} future day(s) (${targetC} Checkers/day). Current/past data untouched!`
+          );
         };
 
         const handleRebalanceMonthlyRoster = () => {
@@ -1780,62 +1932,28 @@
             showToast('Unlock Admin or Future Edit Access to rebalance the roster.');
             return;
           }
+          if (rebalanceMonthScope === 'next_week') {
+            handleRebalanceNextWeekSafe(monthlyCheckerTarget);
+            return;
+          }
+
           const monthDates = allDates.filter((d) => d.monthKey === rosterMonthKey);
           const candidateDates =
             rebalanceMonthScope === 'future'
-              ? monthDates.filter((d) => d.iso >= todayIso && canEditDate(d.iso))
+              ? monthDates.filter((d) => d.iso > todayIso && canEditDate(d.iso))
               : monthDates.filter((d) => canEditDate(d.iso));
 
           if (candidateDates.length === 0) {
             showToast(
-              isFutureEditor
-                ? 'No editable future dates found in this month. Switch to the current or upcoming month.'
-                : 'No dates available to rebalance in the selected scope.'
+              'Current & past dates are protected. Choose "Next Week Only" or switch to an upcoming month.'
             );
             return;
           }
 
-          markMutated();
           const targetC = Math.max(0, Math.min(agents.length, Number(monthlyCheckerTarget) || 0));
-          const checkerCounts = {};
-          agents.forEach((ag) => {
-            checkerCounts[getAgentKey(ag)] = 0;
-          });
-
-          const nextRoles = { ...roleAssignments };
-          candidateDates.forEach((d, dayIdx) => {
-            const workingAgents = agents.filter((ag) => {
-              const agKey = getAgentKey(ag);
-              const code = ag.schedule?.[d.iso] || '';
-              const existingRole = nextRoles[`${agKey}_${d.iso}`] || 'M';
-              return isWorkingCode(code) && existingRole !== 'TR';
-            });
-
-            const sorted = [...workingAgents].sort((a, b) => {
-              const kA = getAgentKey(a);
-              const kB = getAgentKey(b);
-              const diff = (checkerCounts[kA] || 0) - (checkerCounts[kB] || 0);
-              if (diff !== 0) return diff;
-              const idxA = (agents.findIndex((x) => getAgentKey(x) === kA) + dayIdx) % agents.length;
-              const idxB = (agents.findIndex((x) => getAgentKey(x) === kB) + dayIdx) % agents.length;
-              return idxA - idxB;
-            });
-
-            const chosenCheckers = new Set(sorted.slice(0, targetC).map((a) => getAgentKey(a)));
-            workingAgents.forEach((ag) => {
-              const agKey = getAgentKey(ag);
-              const key = `${agKey}_${d.iso}`;
-              if (chosenCheckers.has(agKey)) {
-                nextRoles[key] = 'C';
-                checkerCounts[agKey] = (checkerCounts[agKey] || 0) + 1;
-              } else {
-                nextRoles[key] = 'M';
-              }
-            });
-          });
-
-          setRoleAssignments(nextRoles);
-          logActivity(
+          rebalanceDateListRoles(
+            candidateDates.map((d) => d.iso),
+            targetC,
             'Monthly Roster Rebalanced',
             `${rosterMonthKey} (${candidateDates.length} day(s)) · Target ${targetC} Checkers/day`
           );
@@ -3029,6 +3147,62 @@
           showToast(`Extended roster calendar through ${nextEnd}!`);
         };
 
+        const openLogoCustomizer = () => {
+          if (!isFullAdmin) return;
+          setLogoTextDraft(brandLogo.text || 'V');
+          setLogoColorDraft(brandLogo.color || '#2563eb');
+          setLogoImageUrlDraft(brandLogo.imageUrl || '');
+          setShowLogoModal(true);
+        };
+
+        const handleLogoFileUpload = (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            const img = new Image();
+            img.onload = () => {
+              const canvas = document.createElement('canvas');
+              canvas.width = 128;
+              canvas.height = 128;
+              const ctx = canvas.getContext('2d');
+              if (ctx) {
+                ctx.fillStyle = '#181a1f';
+                ctx.beginPath();
+                ctx.roundRect(0, 0, 128, 128, 28);
+                ctx.fill();
+                ctx.clip();
+                const scale = Math.min(128 / img.width, 128 / img.height);
+                const drawW = img.width * scale;
+                const drawH = img.height * scale;
+                const offsetX = (128 - drawW) / 2;
+                const offsetY = (128 - drawH) / 2;
+                ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+                setLogoImageUrlDraft(canvas.toDataURL('image/png'));
+              }
+            };
+            img.src = String(ev.target?.result || '');
+          };
+          reader.readAsDataURL(file);
+          e.target.value = '';
+        };
+
+        const handleSaveBrandLogo = (e) => {
+          e.preventDefault();
+          if (!isFullAdmin) return;
+          markMutated();
+          const nextLogo = {
+            preset: logoImageUrlDraft.trim() ? 'custom-image' : 'custom-badge',
+            text: (logoTextDraft || 'V').trim().slice(0, 3).toUpperCase(),
+            color: logoColorDraft || '#2563eb',
+            imageUrl: logoImageUrlDraft.trim()
+          };
+          setBrandLogo(nextLogo);
+          setShowLogoModal(false);
+          logActivity('Link & App Logo Updated', nextLogo.imageUrl ? 'Custom image logo' : `${nextLogo.text} (${nextLogo.color})`);
+          showToast('Updated Link Favicon & App Logo!');
+        };
+
         // ============================================================================
         // THEME TOKENS
         // ============================================================================
@@ -3090,6 +3264,34 @@
               <div className="max-w-[1600px] mx-auto px-4 sm:px-6 pt-3 pb-2 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isFullAdmin) openLogoCustomizer();
+                      }}
+                      title={isFullAdmin ? 'Click to change Link & App Logo' : 'VCIP Operations'}
+                      style={
+                        brandLogo.imageUrl
+                          ? undefined
+                          : { backgroundColor: brandLogo.color || '#2563eb' }
+                      }
+                      className={`relative w-8 h-8 rounded-xl flex items-center justify-center text-white font-black text-sm shadow-md overflow-hidden border border-white/20 ${
+                        isFullAdmin ? 'cursor-pointer hover:scale-105 transition-transform' : 'cursor-default'
+                      }`}
+                    >
+                      {brandLogo.imageUrl ? (
+                        <img
+                          src={brandLogo.imageUrl}
+                          alt="VCIP Logo"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span>{(brandLogo.text || 'V').slice(0, 3)}</span>
+                      )}
+                    </button>
                     <span className={`text-base font-black tracking-tight ${headingText}`}>
                       VCIP-Roster
                     </span>
@@ -3186,6 +3388,14 @@
                             >
                               <ShieldIcon className="w-3.5 h-3.5" />
                               + Add Admin / Access ({admins.length})
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={openLogoCustomizer}
+                              className={`px-2.5 py-1.5 rounded-lg border font-semibold flex items-center gap-1.5 cursor-pointer ${surfaceBtn}`}
+                            >
+                              <span>Change Link Logo</span>
                             </button>
                           </>
                         )}
@@ -3856,7 +4066,10 @@
                           onChange={(e) => setRebalanceMonthScope(e.target.value)}
                           className={`px-2.5 py-1 rounded-lg border font-bold ${inputClass}`}
                         >
-                          <option value="future">Future Dates Only (From Today)</option>
+                          <option value="next_week">
+                            Next Week Only ({nextWeekWindow.startIso} → {nextWeekWindow.endIso} · Current Data Untouched)
+                          </option>
+                          <option value="future">All Future Dates After Today (&gt; Today)</option>
                           {isFullAdmin && (
                             <option value="all">Entire Selected Month ({rosterMonthKey})</option>
                           )}
@@ -3870,14 +4083,16 @@
                           className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 font-extrabold flex items-center gap-1.5 cursor-pointer shadow-sm"
                         >
                           <BalanceIcon className="w-3.5 h-3.5" />
-                          REBALANCE ROSTER
+                          {rebalanceMonthScope === 'next_week'
+                            ? 'REBALANCE NEXT WEEK'
+                            : 'REBALANCE ROSTER'}
                         </button>
                         <button
                           type="button"
                           onClick={() => {
                             setSwapAgentA(getAgentKey(agents[0]) || '');
                             setSwapAgentB(getAgentKey(agents[1]) || '');
-                            setSwapDateIso(todayIso);
+                            setSwapDateIso(nextWeekWindow.startIso);
                             setShowSwapModal(true);
                           }}
                           className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold flex items-center gap-1.5 cursor-pointer"
@@ -4095,12 +4310,22 @@
                               />
                               <button
                                 type="button"
-                                onClick={handleRebalanceCheckerMaker}
+                                onClick={() => handleRebalanceNextWeekSafe(dailyCheckerTarget)}
+                                title="Rebalances Next Week (Mon–Sun) only; current & past data remain untouched"
                                 className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 font-extrabold flex items-center gap-1 cursor-pointer"
                               >
                                 <BalanceIcon className="w-3.5 h-3.5" />
-                                REBALANCE CHECKER/MAKER
+                                REBALANCE NEXT WEEK
                               </button>
+                              {boardWeekStartIso > nextWeekWindow.startIso && (
+                                <button
+                                  type="button"
+                                  onClick={handleRebalanceCheckerMaker}
+                                  className={`px-2 py-1 rounded-lg border font-extrabold flex items-center gap-1 cursor-pointer ${surfaceBtn}`}
+                                >
+                                  Rebalance Viewed Week
+                                </button>
+                              )}
                             </div>
 
                             <button
@@ -4109,7 +4334,7 @@
                                 setSwapAgentA(getAgentKey(agents[0]) || '');
                                 setSwapAgentB(getAgentKey(agents[1]) || '');
                                 setSwapDateIso(
-                                  boardWeekStartIso < todayIso ? todayIso : boardWeekStartIso
+                                  boardWeekStartIso <= todayIso ? nextWeekWindow.startIso : boardWeekStartIso
                                 );
                                 setShowSwapModal(true);
                               }}
@@ -6225,6 +6450,187 @@
                         className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold cursor-pointer"
                       >
                         Confirm Swap
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            )}
+
+            {showLogoModal && isFullAdmin && (
+              <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+                <div className={`w-full max-w-md rounded-2xl border p-5 space-y-4 text-xs ${modalBoxClass}`}>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className={`text-base font-extrabold ${headingText}`}>
+                        Change Link & App Brand Logo
+                      </h3>
+                      <p className={mutedText}>
+                        Updates your browser tab favicon, bookmarks & header logo live
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowLogoModal(false)}
+                      className="p-1 rounded-lg hover:bg-slate-500/20 cursor-pointer"
+                    >
+                      <CloseIcon className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleSaveBrandLogo} className="space-y-3.5">
+                    <div className={`p-3.5 rounded-xl border flex items-center gap-3 ${surfaceSub}`}>
+                      <div
+                        style={
+                          logoImageUrlDraft.trim()
+                            ? undefined
+                            : { backgroundColor: logoColorDraft || '#2563eb' }
+                        }
+                        className="w-12 h-12 rounded-2xl flex items-center justify-center text-white font-black text-lg shadow-md overflow-hidden shrink-0 border border-white/20"
+                      >
+                        {logoImageUrlDraft.trim() ? (
+                          <img
+                            src={logoImageUrlDraft.trim()}
+                            alt="Logo Preview"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <span>{(logoTextDraft || 'V').slice(0, 3).toUpperCase()}</span>
+                        )}
+                      </div>
+                      <div>
+                        <div className={`font-extrabold ${headingText}`}>Live Tab & Header Preview</div>
+                        <div className={mutedText}>
+                          goutomdas-blip.github.io/vcip-roster/
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className={`block font-bold mb-1.5 ${subText}`}>Quick Theme Presets</label>
+                      <div className="grid grid-cols-4 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLogoTextDraft('V');
+                            setLogoColorDraft('#1e222a');
+                            setLogoImageUrlDraft(buildVcipEmblemDataUrl());
+                          }}
+                          className={`p-2 rounded-xl border text-center font-bold cursor-pointer ${surfaceBtn}`}
+                        >
+                          <img
+                            src={buildVcipEmblemDataUrl()}
+                            alt="V-CIP Emblem"
+                            className="w-6 h-6 mx-auto mb-1 rounded-lg object-cover"
+                          />
+                          <span className="text-[10px] block truncate">V-CIP Emblem</span>
+                        </button>
+                        {[
+                          { label: 'V-CIP Blue', text: 'V', color: '#2563eb' },
+                          { label: 'Indigo Ops', text: 'VC', color: '#4f46e5' },
+                          { label: 'Emerald Live', text: 'RZP', color: '#059669' }
+                        ].map((p) => (
+                          <button
+                            key={p.label}
+                            type="button"
+                            onClick={() => {
+                              setLogoTextDraft(p.text);
+                              setLogoColorDraft(p.color);
+                              setLogoImageUrlDraft('');
+                            }}
+                            className={`p-2 rounded-xl border text-center font-bold cursor-pointer ${surfaceBtn}`}
+                          >
+                            <span
+                              style={{ backgroundColor: p.color }}
+                              className="w-6 h-6 mx-auto mb-1 rounded-lg flex items-center justify-center text-white text-[10px] font-black"
+                            >
+                              {p.text}
+                            </span>
+                            <span className="text-[10px] block truncate">{p.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className={`block font-bold mb-1 ${subText}`}>Badge Letters (1–3)</label>
+                        <input
+                          type="text"
+                          maxLength={3}
+                          value={logoTextDraft}
+                          onChange={(e) => {
+                            setLogoTextDraft(e.target.value.toUpperCase());
+                            setLogoImageUrlDraft('');
+                          }}
+                          placeholder="e.g. V or VC"
+                          className={`w-full px-3 py-2 rounded-lg border font-extrabold uppercase ${inputClass}`}
+                        />
+                      </div>
+                      <div>
+                        <label className={`block font-bold mb-1 ${subText}`}>Badge Color</label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={logoColorDraft}
+                            onChange={(e) => {
+                              setLogoColorDraft(e.target.value);
+                              setLogoImageUrlDraft('');
+                            }}
+                            className="w-10 h-9 rounded-lg border border-slate-600 cursor-pointer bg-transparent"
+                          />
+                          <input
+                            type="text"
+                            value={logoColorDraft}
+                            onChange={(e) => setLogoColorDraft(e.target.value)}
+                            className={`flex-1 px-2.5 py-2 rounded-lg border font-mono ${inputClass}`}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className={`p-3 rounded-xl border space-y-2 ${surfaceSub}`}>
+                      <div className="flex items-center justify-between">
+                        <span className={`font-bold ${subText}`}>Or Upload / Paste Custom Logo Image</span>
+                        <div>
+                          <input
+                            ref={logoFileInputRef}
+                            type="file"
+                            accept="image/*"
+                            onChange={handleLogoFileUpload}
+                            className="hidden"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => logoFileInputRef.current?.click()}
+                            className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold cursor-pointer"
+                          >
+                            Upload Logo Image
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={logoImageUrlDraft}
+                        onChange={(e) => setLogoImageUrlDraft(e.target.value)}
+                        placeholder="https://... (optional image URL)"
+                        className={`w-full px-3 py-1.5 rounded-lg border ${inputClass}`}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowLogoModal(false)}
+                        className={`px-4 py-2 rounded-xl border font-bold cursor-pointer ${surfaceBtn}`}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold cursor-pointer"
+                      >
+                        Save Link Logo
                       </button>
                     </div>
                   </form>
