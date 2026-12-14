@@ -1127,6 +1127,47 @@
 
         const todayIso = useMemo(() => getLiveTodayIso(), [Math.floor(tickNow / 15000)]);
 
+        const liveClockBadge = useMemo(() => {
+          const nowObj = new Date(tickNow);
+          try {
+            const parts = new Intl.DateTimeFormat('en-GB', {
+              timeZone: 'Asia/Kolkata',
+              weekday: 'short',
+              day: '2-digit',
+              month: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+              hour12: false
+            }).formatToParts(nowObj);
+            const getPart = (t) => parts.find((p) => p.type === t)?.value || '';
+            const hh = getPart('hour');
+            const mm = getPart('minute');
+            const ss = getPart('second');
+            const wd = getPart('weekday').toUpperCase();
+            const dd = getPart('day');
+            const mmm = getPart('month').toUpperCase();
+            if (hh && mm && ss) {
+              return {
+                timeStr: `${hh}:${mm}:${ss}`,
+                dateStr: `${wd} ${dd} ${mmm}`
+              };
+            }
+          } catch {
+            // Fallback to local device time
+          }
+          const hh = String(nowObj.getHours()).padStart(2, '0');
+          const mm = String(nowObj.getMinutes()).padStart(2, '0');
+          const ss = String(nowObj.getSeconds()).padStart(2, '0');
+          const wd = WEEKDAYS_SHORT[nowObj.getDay()].toUpperCase();
+          const dd = String(nowObj.getDate()).padStart(2, '0');
+          const mmm = MONTHS_SHORT[nowObj.getMonth()].toUpperCase();
+          return {
+            timeStr: `${hh}:${mm}:${ss}`,
+            dateStr: `${wd} ${dd} ${mmm}`
+          };
+        }, [tickNow]);
+
         const todayBannerLabel = useMemo(() => {
           const dt = parseIsoUtc(todayIso);
           const wd = WEEKDAYS_SHORT[dt.getUTCDay()].toUpperCase();
@@ -1183,6 +1224,9 @@
           saved?.adminPasscode || DEFAULT_ADMIN_PASSCODE
         );
         const [agentTeamAccess, setAgentTeamAccess] = useState(saved?.agentTeamAccess || {});
+        const [futureRosterAccess, setFutureRosterAccess] = useState(
+          saved?.futureRosterAccess || {}
+        );
 
         // Session State
         const [currentUserEmail, setCurrentUserEmail] = useState(() => {
@@ -1241,9 +1285,11 @@
         const [customEndIso, setCustomEndIso] = useState(`${INITIAL_TODAY_ISO.slice(0, 7)}-31`);
         const [selectedPersonId, setSelectedPersonId] = useState('ALL');
 
-        // Roster Matrix Filters
+        // Roster Matrix Filters & Rebalance Controls
         const [rosterMonthKey, setRosterMonthKey] = useState(() => todayIso.slice(0, 7));
         const [rosterSearch, setRosterSearch] = useState('');
+        const [monthlyCheckerTarget, setMonthlyCheckerTarget] = useState(2);
+        const [rebalanceMonthScope, setRebalanceMonthScope] = useState('future');
 
         // Weekly Board & Editable Next-Week Planner State
         const [plannerTabMode, setPlannerTabMode] = useState('board');
@@ -1426,6 +1472,9 @@
                 if (data.agentTeamAccess && typeof data.agentTeamAccess === 'object') {
                   setAgentTeamAccess(data.agentTeamAccess);
                 }
+                if (data.futureRosterAccess && typeof data.futureRosterAccess === 'object') {
+                  setFutureRosterAccess(data.futureRosterAccess);
+                }
                 if (Array.isArray(data.breakLogs)) setBreakLogs(data.breakLogs);
                 if (Array.isArray(data.requests)) setRequests(data.requests);
                 if (Array.isArray(data.activityLog)) setActivityLog(data.activityLog);
@@ -1454,6 +1503,7 @@
             admins,
             adminPasscode,
             agentTeamAccess,
+            futureRosterAccess,
             breakLogs,
             requests,
             activityLog,
@@ -1519,6 +1569,7 @@
           admins,
           adminPasscode,
           agentTeamAccess,
+          futureRosterAccess,
           breakLogs,
           requests,
           activityLog,
@@ -1536,13 +1587,34 @@
         }, [currentUserEmail, isAdminVerified]);
 
         // ============================================================================
-        // STRICT VIEW-ONLY vs AUTHORIZED ADMIN PERMISSIONS
+        // STRICT VIEW-ONLY vs FULL ADMIN vs POST-PUBLISH FUTURE ROSTER EDIT PERMISSIONS
         // ============================================================================
-        const isAdminSession = useMemo(() => {
+        const matchedAdminRecord = useMemo(() => {
+          const e = normalizeWorkEmail(currentUserEmail);
+          if (!e || !isAdminVerified) return null;
+          return admins.find((a) => a.email.toLowerCase() === e) || null;
+        }, [admins, currentUserEmail, isAdminVerified]);
+
+        const isFullAdmin = useMemo(() => {
+          if (!matchedAdminRecord) return false;
+          return matchedAdminRecord.accessScope !== 'future';
+        }, [matchedAdminRecord]);
+
+        const isFutureEditor = useMemo(() => {
           const e = normalizeWorkEmail(currentUserEmail);
           if (!e || !isAdminVerified) return false;
-          return admins.some((a) => a.email.toLowerCase() === e);
-        }, [admins, currentUserEmail, isAdminVerified]);
+          if (matchedAdminRecord?.accessScope === 'future') return true;
+          return Boolean(futureRosterAccess[e]);
+        }, [matchedAdminRecord, currentUserEmail, isAdminVerified, futureRosterAccess]);
+
+        const isAdminSession = isFullAdmin;
+        const canEditRoster = isFullAdmin || isFutureEditor;
+
+        const canEditDate = (iso) => {
+          if (isFullAdmin) return true;
+          if (isFutureEditor) return Boolean(iso && iso >= todayIso);
+          return false;
+        };
 
         const visibleAgents = useMemo(() => agents, [agents]);
 
@@ -1563,8 +1635,12 @@
         };
 
         const applySingleCellUpdate = (agentKey, iso, nextCode, nextRole) => {
-          if (!isAdminSession) {
-            showToast('View-Only Mode: Only Goutom & authorized Admins can edit.');
+          if (!canEditDate(iso)) {
+            showToast(
+              isFutureEditor
+                ? 'Future Roster Editor Access: Past dates are locked. You can edit today and future dates.'
+                : 'View-Only Mode: Unlock Edit Access to make changes.'
+            );
             return;
           }
           markMutated();
@@ -1587,13 +1663,15 @@
         };
 
         const applyDateRangeUpdate = (agentKey, dateIsos, nextCode, nextRole) => {
-          if (!isAdminSession || !dateIsos || dateIsos.length === 0) return;
+          if (!canEditRoster || !dateIsos || dateIsos.length === 0) return;
+          const editableIsos = dateIsos.filter((iso) => canEditDate(iso));
+          if (editableIsos.length === 0) return;
           markMutated();
           setAgents((prev) =>
             prev.map((ag) => {
               if (getAgentKey(ag) !== agentKey) return ag;
               const nextSched = { ...(ag.schedule || {}) };
-              dateIsos.forEach((iso) => {
+              editableIsos.forEach((iso) => {
                 if (!nextCode) delete nextSched[iso];
                 else nextSched[iso] = nextCode;
               });
@@ -1602,7 +1680,7 @@
           );
           setRoleAssignments((prev) => {
             const next = { ...prev };
-            dateIsos.forEach((iso) => {
+            editableIsos.forEach((iso) => {
               const key = `${agentKey}_${iso}`;
               if (isWorkingCode(nextCode)) next[key] = nextRole || 'M';
               else delete next[key];
@@ -1641,8 +1719,13 @@
         }, [boardWeekStartIso]);
 
         const handleRebalanceCheckerMaker = () => {
-          if (!isAdminSession) {
-            showToast('Unlock Admin Access to rebalance Checker/Maker shifts.');
+          if (!canEditRoster) {
+            showToast('Unlock Admin or Future Edit Access to rebalance Checker/Maker shifts.');
+            return;
+          }
+          const editableDates = boardWeekDates.filter((d) => canEditDate(d.iso));
+          if (editableDates.length === 0) {
+            showToast('All dates in this past week are locked. Navigate to today or a future week to rebalance.');
             return;
           }
           markMutated();
@@ -1653,7 +1736,7 @@
           });
 
           const nextRoles = { ...roleAssignments };
-          boardWeekDates.forEach((d, dayIdx) => {
+          editableDates.forEach((d, dayIdx) => {
             const workingAgents = agents.filter((ag) => {
               const agKey = getAgentKey(ag);
               const code = ag.schedule?.[d.iso] || '';
@@ -1687,9 +1770,78 @@
           setRoleAssignments(nextRoles);
           logActivity(
             'Checker/Maker Rebalanced',
-            `Week of ${boardWeekDates[0].label} · Target ${targetC} Checkers/day`
+            `Week of ${editableDates[0].label} (${editableDates.length} day(s)) · Target ${targetC} Checkers/day`
           );
           showToast(`Rebalanced Maker & Checker shifts (${targetC} Checkers/day)!`);
+        };
+
+        const handleRebalanceMonthlyRoster = () => {
+          if (!canEditRoster) {
+            showToast('Unlock Admin or Future Edit Access to rebalance the roster.');
+            return;
+          }
+          const monthDates = allDates.filter((d) => d.monthKey === rosterMonthKey);
+          const candidateDates =
+            rebalanceMonthScope === 'future'
+              ? monthDates.filter((d) => d.iso >= todayIso && canEditDate(d.iso))
+              : monthDates.filter((d) => canEditDate(d.iso));
+
+          if (candidateDates.length === 0) {
+            showToast(
+              isFutureEditor
+                ? 'No editable future dates found in this month. Switch to the current or upcoming month.'
+                : 'No dates available to rebalance in the selected scope.'
+            );
+            return;
+          }
+
+          markMutated();
+          const targetC = Math.max(0, Math.min(agents.length, Number(monthlyCheckerTarget) || 0));
+          const checkerCounts = {};
+          agents.forEach((ag) => {
+            checkerCounts[getAgentKey(ag)] = 0;
+          });
+
+          const nextRoles = { ...roleAssignments };
+          candidateDates.forEach((d, dayIdx) => {
+            const workingAgents = agents.filter((ag) => {
+              const agKey = getAgentKey(ag);
+              const code = ag.schedule?.[d.iso] || '';
+              const existingRole = nextRoles[`${agKey}_${d.iso}`] || 'M';
+              return isWorkingCode(code) && existingRole !== 'TR';
+            });
+
+            const sorted = [...workingAgents].sort((a, b) => {
+              const kA = getAgentKey(a);
+              const kB = getAgentKey(b);
+              const diff = (checkerCounts[kA] || 0) - (checkerCounts[kB] || 0);
+              if (diff !== 0) return diff;
+              const idxA = (agents.findIndex((x) => getAgentKey(x) === kA) + dayIdx) % agents.length;
+              const idxB = (agents.findIndex((x) => getAgentKey(x) === kB) + dayIdx) % agents.length;
+              return idxA - idxB;
+            });
+
+            const chosenCheckers = new Set(sorted.slice(0, targetC).map((a) => getAgentKey(a)));
+            workingAgents.forEach((ag) => {
+              const agKey = getAgentKey(ag);
+              const key = `${agKey}_${d.iso}`;
+              if (chosenCheckers.has(agKey)) {
+                nextRoles[key] = 'C';
+                checkerCounts[agKey] = (checkerCounts[agKey] || 0) + 1;
+              } else {
+                nextRoles[key] = 'M';
+              }
+            });
+          });
+
+          setRoleAssignments(nextRoles);
+          logActivity(
+            'Monthly Roster Rebalanced',
+            `${rosterMonthKey} (${candidateDates.length} day(s)) · Target ${targetC} Checkers/day`
+          );
+          showToast(
+            `Rebalanced ${candidateDates.length} day(s) in ${rosterMonthKey} (${targetC} Checkers/day)!`
+          );
         };
 
         // ============================================================================
@@ -1697,7 +1849,10 @@
         // ============================================================================
         const handleConfirmSwap = (e) => {
           e.preventDefault();
-          if (!isAdminSession) return;
+          if (!canEditDate(swapDateIso)) {
+            showToast('You can only swap shifts on editable future dates.');
+            return;
+          }
           if (!swapAgentA || !swapAgentB || swapAgentA === swapAgentB) {
             showToast('Select two different team members to swap.');
             return;
@@ -1820,8 +1975,8 @@
         ]);
 
         const handleApplyRosterPlan = () => {
-          if (!isAdminSession) {
-            showToast('Unlock Admin Access to save a roster plan.');
+          if (!canEditRoster) {
+            showToast('Unlock Edit Access to save a roster plan.');
             return;
           }
           markMutated();
@@ -1830,12 +1985,14 @@
             nextSchedByEmp[getAgentKey(ag)] = { ...(ag.schedule || {}) };
           });
           const nextRoles = { ...roleAssignments };
+          let appliedCount = 0;
 
           Object.entries(computedPlanCells).forEach(([key, cell]) => {
             const sepIdx = key.lastIndexOf('_');
             const agKey = key.slice(0, sepIdx);
             const iso = key.slice(sepIdx + 1);
-            if (!nextSchedByEmp[agKey]) return;
+            if (!nextSchedByEmp[agKey] || !canEditDate(iso)) return;
+            appliedCount += 1;
             if (!cell.code) {
               delete nextSchedByEmp[agKey][iso];
               delete nextRoles[key];
@@ -1845,6 +2002,11 @@
               else delete nextRoles[key];
             }
           });
+
+          if (appliedCount === 0) {
+            showToast('Select a start date from today or in the future to publish changes.');
+            return;
+          }
 
           setAgents((prev) =>
             prev.map((ag) => ({
@@ -1862,6 +2024,58 @@
           );
           showToast(`Saved ${planWeeksCount} week(s) starting ${planStartIso} to live roster!`);
         };
+
+        const handleRebalancePlanDraft = () => {
+          const targetC = Math.max(0, Math.min(agents.length, Number(planCheckerTarget) || 0));
+          const checkerCounts = {};
+          agents.forEach((ag) => {
+            checkerCounts[getAgentKey(ag)] = 0;
+          });
+          const nextOverrides = { ...draftOverrides };
+          let dayCounter = 0;
+
+          plannedWeeks.forEach((wk) => {
+            wk.days.forEach((day) => {
+              if (!canEditDate(day.iso)) return;
+              const workingAgents = agents.filter((ag) => {
+                const agKey = getAgentKey(ag);
+                const cell = computedPlanCells[`${agKey}_${day.iso}`] || { code: '', role: '' };
+                return isWorkingCode(cell.code) && cell.role !== 'TR';
+              });
+
+              const sorted = [...workingAgents].sort((a, b) => {
+                const kA = getAgentKey(a);
+                const kB = getAgentKey(b);
+                const diff = (checkerCounts[kA] || 0) - (checkerCounts[kB] || 0);
+                if (diff !== 0) return diff;
+                const idxA =
+                  (agents.findIndex((x) => getAgentKey(x) === kA) + dayCounter) % agents.length;
+                const idxB =
+                  (agents.findIndex((x) => getAgentKey(x) === kB) + dayCounter) % agents.length;
+                return idxA - idxB;
+              });
+
+              const chosen = new Set(sorted.slice(0, targetC).map((a) => getAgentKey(a)));
+              workingAgents.forEach((ag) => {
+                const agKey = getAgentKey(ag);
+                const k = `${agKey}_${day.iso}`;
+                const existing = computedPlanCells[k] || { code: 'P', role: 'M' };
+                if (chosen.has(agKey)) {
+                  nextOverrides[k] = { code: existing.code || 'P', role: 'C' };
+                  checkerCounts[agKey] = (checkerCounts[agKey] || 0) + 1;
+                } else {
+                  nextOverrides[k] = { code: existing.code || 'P', role: 'M' };
+                }
+              });
+              dayCounter += 1;
+            });
+          });
+
+          setDraftOverrides(nextOverrides);
+          showToast(`Rebalanced planned Maker & Checker roles (${targetC} Checkers/day)!`);
+        };
+
+        const handleRebalancePlannedPreview = handleRebalancePlanDraft;
 
         // ============================================================================
         // GOOGLE SHEET IMPORT / SYNC & CSV TEMPLATE EXPORT
@@ -2460,25 +2674,33 @@
 
           if (loginMode === 'admin') {
             const matchedAdmin = admins.find((a) => a.email.toLowerCase() === emailClean);
-            if (!matchedAdmin) {
+            const hasFutureAccess = Boolean(futureRosterAccess[emailClean]);
+            const matchedTeammate = agents.find((a) => a.email.toLowerCase() === emailClean);
+            if (!matchedAdmin && !hasFutureAccess) {
               setLoginError(
-                'Access Denied: Only Goutom Das, Abhishek Sharma R, or admins added by Goutom can unlock edit mode.'
+                'Access Denied: Only Goutom Das, Abhishek Sharma R, or teammates granted Admin / Future Roster Edit Access can unlock editing.'
               );
               return;
             }
             const enteredPass = loginPasscode.trim();
             const isValidPass =
               enteredPass === adminPasscode ||
-              (matchedAdmin.passcode && enteredPass === matchedAdmin.passcode);
+              (matchedAdmin?.passcode && enteredPass === matchedAdmin.passcode);
             if (!isValidPass) {
-              setLoginError('Incorrect Admin Edit Passcode.');
+              setLoginError('Incorrect Edit Passcode.');
               return;
             }
             setCurrentUserEmail(emailClean);
             setIsAdminVerified(true);
             setShowLoginModal(false);
             setLoginError('');
-            showToast(`Unlocked Admin Edit Mode as ${matchedAdmin.name}`);
+            const displayName =
+              matchedAdmin?.name || matchedTeammate?.empName || emailClean.split('@')[0];
+            const modeLabel =
+              matchedAdmin && matchedAdmin.accessScope !== 'future'
+                ? 'Admin Edit Mode'
+                : 'Future Roster Edit Mode';
+            showToast(`Unlocked ${modeLabel} as ${displayName}`);
             return;
           }
 
@@ -2516,13 +2738,41 @@
             return;
           }
           markMutated();
-          setAdmins((prev) => [
-            ...prev,
-            { name: target.empName, email: emailClean, role: promoteAdminRole }
-          ]);
+          const isFutureOnlyRole = promoteAdminRole === 'Future Roster Editor';
+          if (isFutureOnlyRole) {
+            setFutureRosterAccess((prev) => ({ ...prev, [emailClean]: true }));
+          } else {
+            setAdmins((prev) => [
+              ...prev,
+              { name: target.empName, email: emailClean, role: promoteAdminRole }
+            ]);
+          }
           setPromoteAgentId('');
-          logActivity('Admin Access Granted', `${target.empName} (${emailClean}) as ${promoteAdminRole}`);
-          showToast(`Granted Admin Edit Access to ${target.empName}!`);
+          logActivity('Edit Access Granted', `${target.empName} (${emailClean}) as ${promoteAdminRole}`);
+          showToast(`Granted ${promoteAdminRole} access to ${target.empName}!`);
+        };
+
+        const handleToggleFutureEditor = (emailRaw, labelName = '') => {
+          if (!isAdminSession) return;
+          const emailClean = normalizeWorkEmail(emailRaw);
+          if (!emailClean) return;
+          const nextState = !futureRosterAccess[emailClean];
+          markMutated();
+          setFutureRosterAccess((prev) => {
+            const next = { ...prev };
+            if (nextState) next[emailClean] = true;
+            else delete next[emailClean];
+            return next;
+          });
+          logActivity(
+            nextState ? 'Future Roster Edit Granted' : 'Future Roster Edit Revoked',
+            `${labelName || emailClean} (${emailClean})`
+          );
+          showToast(
+            nextState
+              ? `Enabled Post-Publish Future Roster Editing for ${labelName || emailClean}!`
+              : `Revoked Future Roster Editing for ${labelName || emailClean}`
+          );
         };
 
         const handleAddAdmin = (e) => {
@@ -2540,22 +2790,27 @@
             return;
           }
           markMutated();
+          const isFutureOnlyRole = newAdminRole === 'Future Roster Editor';
+          if (isFutureOnlyRole) {
+            setFutureRosterAccess((prev) => ({ ...prev, [emailClean]: true }));
+          }
           const newEntry = {
             name: nameClean,
             email: emailClean,
             role: newAdminRole,
+            ...(isFutureOnlyRole ? { accessScope: 'future' } : {}),
             ...(customPassClean ? { passcode: customPassClean } : {})
           };
           setAdmins((prev) => [...prev, newEntry]);
           setNewAdminName('');
           setNewAdminEmail('');
           setNewAdminCustomPasscode('');
-          logActivity('New Admin Added', `${nameClean} (${emailClean}) · ${newAdminRole}`);
-          showToast(`Added ${nameClean} as ${newAdminRole} with Admin Edit Access!`);
+          logActivity('New Editor/Admin Added', `${nameClean} (${emailClean}) · ${newAdminRole}`);
+          showToast(`Added ${nameClean} as ${newAdminRole}!`);
         };
 
         const handleRevokeAdmin = (emailToRemove) => {
-          if (!isAdminSession) return;
+          if (!isFullAdmin) return;
           const lower = emailToRemove.toLowerCase();
           if (lower === 'goutom.das@razorpay.com') {
             showToast('Primary Owner cannot be revoked.');
@@ -2569,7 +2824,7 @@
 
         const handleAddMember = (e) => {
           e.preventDefault();
-          if (!isAdminSession) return;
+          if (!isFullAdmin) return;
           const nameClean = newMemberName.trim();
           if (!nameClean) return;
           const idClean = newMemberId.trim().toUpperCase() || 'RZP';
@@ -2579,17 +2834,16 @@
 
           if (
             idClean !== 'RZP' &&
-            agents.some((a) => a.empId.toLowerCase() === idClean.toLowerCase())
+            agents.some((a) => (a.empId || '').trim().toUpperCase() === idClean)
           ) {
-            showToast('An agent with this Emp ID already exists.');
+            showToast(`Employee ID ${idClean} is already assigned to another teammate.`);
             return;
           }
           markMutated();
           const uniqueUid =
-            idClean === 'RZP' || agents.some((a) => a.empId.toLowerCase() === idClean.toLowerCase())
-              ? `RZP-${Date.now()}-${Math.floor(Math.random() * 1000)}`
-              : idClean;
-
+            idClean !== 'RZP'
+              ? idClean
+              : `RZP-UID-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
           setAgents((prev) => [
             ...prev,
             { uid: uniqueUid, empId: idClean, empName: nameClean, email: emailClean, schedule: {} }
@@ -2598,142 +2852,88 @@
           setNewMemberId('');
           setNewMemberEmail('');
           logActivity('Team Member Added', `${nameClean} (${idClean})`);
-          showToast(`Added ${nameClean} (${idClean}) to roster!`);
+          showToast(`Added ${nameClean} (${idClean}) to team!`);
         };
 
         const handleStartEditMember = (ag) => {
           setEditingMemberKey(getAgentKey(ag));
           setEditMemberName(ag.empName || '');
-          setEditMemberId(ag.empId || '');
+          setEditMemberId(ag.empId && ag.empId !== 'RZP' ? ag.empId : '');
           setEditMemberEmail(ag.email || '');
-          setConfirmRemoveId('');
         };
 
-        const handleSaveEditMember = (e, agentKey) => {
+        const handleSaveEditMember = (e, agKey) => {
           e.preventDefault();
-          if (!isAdminSession) return;
+          if (!isFullAdmin) return;
           const nameClean = editMemberName.trim();
-          if (!nameClean) {
-            showToast('Member name cannot be empty.');
-            return;
-          }
+          if (!nameClean) return;
           const idClean = editMemberId.trim().toUpperCase() || 'RZP';
-          const emailClean =
-            normalizeWorkEmail(editMemberEmail) ||
-            `${nameClean.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@razorpay.com`;
-
-          if (
-            idClean !== 'RZP' &&
-            agents.some(
-              (a) =>
-                getAgentKey(a) !== agentKey &&
-                (a.empId || '').trim().toUpperCase() === idClean
-            )
-          ) {
-            showToast(`Emp ID ${idClean} is already assigned to another team member.`);
-            return;
-          }
-
+          const emailClean = normalizeWorkEmail(editMemberEmail);
           markMutated();
           setAgents((prev) =>
             prev.map((ag) =>
-              getAgentKey(ag) === agentKey
-                ? { ...ag, empName: nameClean, empId: idClean, email: emailClean }
+              getAgentKey(ag) === agKey
+                ? {
+                    ...ag,
+                    empName: nameClean,
+                    empId: idClean,
+                    email: emailClean || ag.email
+                  }
                 : ag
             )
           );
           setEditingMemberKey('');
-          logActivity('Member Details Updated', `${nameClean} · Emp ID: ${idClean} · ${emailClean}`);
+          logActivity('Member Updated', `${nameClean} (${idClean})`);
           showToast(`Saved ${nameClean} (${idClean})!`);
         };
 
-        const handleStartInlineEmpId = (ag) => {
-          if (!isAdminSession) return;
-          const k = getAgentKey(ag);
-          setInlineEmpIdKey(k);
-          setInlineEmpIdDraft(ag.empId && ag.empId !== 'RZP' ? ag.empId : '');
-        };
-
-        const handleSaveInlineEmpId = (agentKey) => {
-          if (!isAdminSession) return;
-          const idClean = inlineEmpIdDraft.trim().toUpperCase() || 'RZP';
-          if (
-            idClean !== 'RZP' &&
-            agents.some(
-              (a) =>
-                getAgentKey(a) !== agentKey &&
-                (a.empId || '').trim().toUpperCase() === idClean
-            )
-          ) {
-            showToast(`Emp ID ${idClean} is already assigned to another team member.`);
-            return;
-          }
-          const target = agents.find((a) => getAgentKey(a) === agentKey);
-          markMutated();
-          setAgents((prev) =>
-            prev.map((ag) => (getAgentKey(ag) === agentKey ? { ...ag, empId: idClean } : ag))
-          );
-          setInlineEmpIdKey('');
-          setInlineEmpIdDraft('');
-          logActivity('Employee ID Updated', `${target?.empName || agentKey} → ${idClean}`);
-          showToast(`Saved Employee ID ${idClean} for ${target?.empName || 'member'}!`);
-        };
-
         const handleStartBulkEditIds = () => {
-          const drafts = {};
+          const initialDrafts = {};
           agents.forEach((ag) => {
-            const k = getAgentKey(ag);
-            drafts[k] = ag.empId && ag.empId !== 'RZP' ? ag.empId : '';
+            initialDrafts[getAgentKey(ag)] = ag.empId && ag.empId !== 'RZP' ? ag.empId : '';
           });
-          setBulkEmpIdDrafts(drafts);
-          setEditingMemberKey('');
+          setBulkEmpIdDrafts(initialDrafts);
           setBulkEditIdsMode(true);
         };
 
         const handleSaveBulkEmpIds = (e) => {
           e.preventDefault();
-          if (!isAdminSession) return;
-          const seenIds = new Set();
-          for (let i = 0; i < agents.length; i += 1) {
-            const ag = agents[i];
-            const k = getAgentKey(ag);
-            const rawVal = (bulkEmpIdDrafts[k] ?? ag.empId ?? '').trim().toUpperCase();
-            if (rawVal && rawVal !== 'RZP') {
-              if (seenIds.has(rawVal)) {
-                showToast(`Duplicate Employee ID "${rawVal}" found. Each member needs a unique ID.`);
-                return;
-              }
-              seenIds.add(rawVal);
-            }
-          }
+          if (!isFullAdmin) return;
           markMutated();
           setAgents((prev) =>
             prev.map((ag) => {
-              const k = getAgentKey(ag);
-              const rawVal = (bulkEmpIdDrafts[k] ?? ag.empId ?? '').trim().toUpperCase();
-              return { ...ag, empId: rawVal || 'RZP' };
+              const agKey = getAgentKey(ag);
+              const rawVal = bulkEmpIdDrafts[agKey];
+              const nextId =
+                rawVal !== undefined ? rawVal.trim().toUpperCase() || 'RZP' : ag.empId || 'RZP';
+              return { ...ag, empId: nextId };
             })
           );
           setBulkEditIdsMode(false);
-          logActivity('Bulk Employee IDs Updated', 'Updated Employee IDs for team members');
+          logActivity('Bulk Employee IDs Updated', `Updated Employee IDs for ${agents.length} members`);
           showToast('Saved all Employee IDs!');
         };
 
-        const renderEmpIdControl = (ag, wrapperClass = '') => {
+        const handleSaveInlineEmpId = (agKey) => {
+          if (!isFullAdmin) return;
+          const nextId = inlineEmpIdDraft.trim().toUpperCase() || 'RZP';
+          markMutated();
+          setAgents((prev) =>
+            prev.map((ag) => (getAgentKey(ag) === agKey ? { ...ag, empId: nextId } : ag))
+          );
+          setInlineEmpIdKey('');
+          setInlineEmpIdDraft('');
+          showToast(`Updated Employee ID to ${nextId}`);
+        };
+
+        const renderEmpIdControl = (ag, extraClass = '') => {
           const agKey = getAgentKey(ag);
-          const hasRealId = Boolean(ag.empId && ag.empId !== 'RZP');
-          if (!isAdminSession) {
-            return (
-              <div className={`text-[10px] opacity-75 ${wrapperClass}`}>
-                {ag.empId || 'RZP'}
-              </div>
-            );
-          }
-          if (inlineEmpIdKey === agKey) {
+          const displayId = ag.empId || 'RZP';
+          if (isFullAdmin && inlineEmpIdKey === agKey) {
             return (
               <div
-                className={`flex items-center gap-1 ${wrapperClass}`}
                 onClick={(e) => e.stopPropagation()}
+                className={`flex items-center gap-1 mt-1 ${extraClass}`}
               >
                 <input
                   type="text"
@@ -2754,24 +2954,31 @@
                 <button
                   type="button"
                   onClick={() => handleSaveInlineEmpId(agKey)}
-                  className="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-extrabold cursor-pointer"
+                  className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-extrabold cursor-pointer"
                 >
                   Save
                 </button>
               </div>
             );
           }
+          if (isFullAdmin) {
+            return (
+              <button
+                type="button"
+                title="Click to edit Employee ID"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setInlineEmpIdKey(agKey);
+                  setInlineEmpIdDraft(displayId === 'RZP' ? '' : displayId);
+                }}
+                className={`block text-left text-[10px] font-semibold opacity-80 hover:opacity-100 hover:underline cursor-pointer ${extraClass}`}
+              >
+                {displayId === 'RZP' ? 'RZP · + Add Emp ID' : displayId}
+              </button>
+            );
+          }
           return (
-            <button
-              type="button"
-              onClick={() => handleStartInlineEmpId(ag)}
-              title="Click to enter or edit Employee ID"
-              className={`text-[10px] font-bold underline decoration-dotted cursor-pointer text-left block ${
-                hasRealId ? 'opacity-85 hover:opacity-100' : 'text-blue-400 hover:text-blue-300'
-              } ${wrapperClass}`}
-            >
-              {hasRealId ? `${ag.empId} ✎` : '+ Add Emp ID'}
-            </button>
+            <div className={`text-[10px] font-normal opacity-75 ${extraClass}`}>{displayId}</div>
           );
         };
 
@@ -2892,39 +3099,50 @@
                     <span className={`hidden md:inline text-xs ${mutedText}`}>
                       {allDates[0]?.fullLabel} to {allDates[allDates.length - 1]?.fullLabel}
                     </span>
-                    {cloudSyncState === 'synced' ? (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
-                        Firebase Live {lastSavedStamp ? `· ${lastSavedStamp}` : ''}
-                      </span>
-                    ) : cloudSyncState === 'connecting' ? (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-500/15 text-blue-400 border border-blue-500/30">
-                        Connecting Cloud...
-                      </span>
-                    ) : cloudSyncState === 'error' ? (
+                    <span
+                      title={
+                        cloudSyncState === 'error'
+                          ? `Cloud Sync Warning: ${cloudErrorMsg}`
+                          : 'Live IST Clock & Real-Time Roster'
+                      }
+                      className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] border shadow-sm ${
+                        isDayTheme
+                          ? 'bg-slate-900 border-slate-700 text-white'
+                          : 'bg-[#0b101d] border-slate-700/90 text-slate-100'
+                      }`}
+                    >
                       <span
-                        title={cloudErrorMsg}
-                        className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30"
-                      >
-                        Cloud Sync Error (Check Firebase Rules)
+                        className={`w-2 h-2 rounded-full ${
+                          cloudSyncState === 'error'
+                            ? 'bg-amber-400'
+                            : 'bg-emerald-400 shadow-[0_0_8px_#34d399] animate-pulse'
+                        }`}
+                      />
+                      <span className="font-extrabold tracking-wider text-emerald-400">LIVE</span>
+                      <span className="font-mono font-extrabold tracking-wider tabular-nums text-white">
+                        {liveClockBadge.timeStr}
                       </span>
-                    ) : (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30">
-                        Local Mode
+                      <span className="text-[10px] font-bold tracking-wider uppercase text-slate-400">
+                        {liveClockBadge.dateStr}
                       </span>
-                    )}
-                    {isAdminSession ? (
+                    </span>
+                    {isFullAdmin ? (
                       <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">
                         Admin Edit Mode ({currentUserEmail.split('@')[0]})
                       </span>
+                    ) : isFutureEditor ? (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                        Future Roster Edit Mode ({currentUserEmail.split('@')[0]})
+                      </span>
                     ) : (
                       <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30">
-                        View-Only Mode · Only Goutom & Authorized Admins Can Edit
+                        View-Only Mode · Only Goutom & Authorized Editors Can Edit
                       </span>
                     )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    {isAdminSession ? (
+                    {canEditRoster ? (
                       <>
                         <button
                           type="button"
@@ -2938,35 +3156,39 @@
                           Prepare Next Week
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => setShowSheetModal(true)}
-                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
-                        >
-                          <UploadIcon className="w-3.5 h-3.5" />
-                          Sheet Import / Sync
-                        </button>
+                        {isFullAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setShowSheetModal(true)}
+                              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
+                            >
+                              <UploadIcon className="w-3.5 h-3.5" />
+                              Sheet Import / Sync
+                            </button>
 
-                        <button
-                          type="button"
-                          onClick={() => setShowTeamModal(true)}
-                          className={`px-2.5 py-1.5 rounded-lg border font-semibold flex items-center gap-1.5 cursor-pointer ${surfaceBtn}`}
-                        >
-                          <UsersIcon className="w-3.5 h-3.5" />
-                          Manage Team
-                        </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowTeamModal(true)}
+                              className={`px-2.5 py-1.5 rounded-lg border font-semibold flex items-center gap-1.5 cursor-pointer ${surfaceBtn}`}
+                            >
+                              <UsersIcon className="w-3.5 h-3.5" />
+                              Manage Team
+                            </button>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPasscodeDraft(adminPasscode);
-                            setShowAccessModal(true);
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold flex items-center gap-1.5 cursor-pointer shadow-sm"
-                        >
-                          <ShieldIcon className="w-3.5 h-3.5" />
-                          + Add Admin / Access ({admins.length})
-                        </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPasscodeDraft(adminPasscode);
+                                setShowAccessModal(true);
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold flex items-center gap-1.5 cursor-pointer shadow-sm"
+                            >
+                              <ShieldIcon className="w-3.5 h-3.5" />
+                              + Add Admin / Access ({admins.length})
+                            </button>
+                          </>
+                        )}
                       </>
                     ) : (
                       <button
@@ -3011,7 +3233,7 @@
                       )}
                     </button>
 
-                    {isAdminSession ? (
+                    {canEditRoster ? (
                       <button
                         type="button"
                         onClick={handleLockSession}
@@ -3031,7 +3253,7 @@
                         className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center gap-1.5 cursor-pointer"
                       >
                         <UnlockIcon className="w-3.5 h-3.5" />
-                        Admin Unlock
+                        Admin / Editor Unlock
                       </button>
                     )}
                   </div>
@@ -3149,21 +3371,7 @@
                             >
                               <div className="font-bold text-xs truncate">{ag.empName}</div>
                               {renderEmpIdControl(ag, 'mb-2')}
-                              {isAdminSession ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenQuickEditMember(ag)}
-                                  title="Click to add or edit Employee ID"
-                                  className="text-[10px] opacity-85 hover:opacity-100 underline decoration-dotted mb-2 cursor-pointer block text-left font-semibold"
-                                >
-                                  {ag.empId && ag.empId !== 'RZP'
-                                    ? ag.empId
-                                    : '+ Add Emp ID (RZP)'}
-                                </button>
-                              ) : (
-                                <div className="text-[10px] opacity-75 mb-2">{ag.empId || 'RZP'}</div>
-                              )}
-                              {isAdminSession ? (
+                              {canEditDate(todayIso) ? (
                                 <select
                                   value={getOptionValueFromCell(code, role)}
                                   onChange={(e) => {
@@ -3578,9 +3786,11 @@
                         Monthly Roster Matrix
                       </h2>
                       <p className={`text-xs ${mutedText}`}>
-                        {isAdminSession
-                          ? 'Select any cell dropdown to update shift/role immediately'
-                          : 'View-Only Mode · Only Goutom & authorized Admins can make changes'}
+                        {isFullAdmin
+                          ? 'Select any cell dropdown to update shift/role immediately or rebalance the month'
+                          : isFutureEditor
+                            ? 'Future Roster Edit Mode · Today and future dates can be edited or rebalanced'
+                            : 'View-Only Mode · Only Goutom & authorized Editors can make changes'}
                       </p>
                     </div>
 
@@ -3621,6 +3831,63 @@
                       )}
                     </div>
                   </div>
+
+                  {canEditRoster && filteredMatrixAgents.length > 0 && (
+                    <div
+                      className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2.5 text-xs ${surfaceSub}`}
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`font-extrabold ${headingText}`}>
+                          Rebalance Roster (Maker / Checker):
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className={subText}>Checkers/day:</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={agents.length}
+                            value={monthlyCheckerTarget}
+                            onChange={(e) => setMonthlyCheckerTarget(Number(e.target.value) || 0)}
+                            className={`w-12 px-1.5 py-1 rounded border font-extrabold text-center ${inputClass}`}
+                          />
+                        </div>
+                        <select
+                          value={rebalanceMonthScope}
+                          onChange={(e) => setRebalanceMonthScope(e.target.value)}
+                          className={`px-2.5 py-1 rounded-lg border font-bold ${inputClass}`}
+                        >
+                          <option value="future">Future Dates Only (From Today)</option>
+                          {isFullAdmin && (
+                            <option value="all">Entire Selected Month ({rosterMonthKey})</option>
+                          )}
+                        </select>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleRebalanceMonthlyRoster}
+                          className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 font-extrabold flex items-center gap-1.5 cursor-pointer shadow-sm"
+                        >
+                          <BalanceIcon className="w-3.5 h-3.5" />
+                          REBALANCE ROSTER
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSwapAgentA(getAgentKey(agents[0]) || '');
+                            setSwapAgentB(getAgentKey(agents[1]) || '');
+                            setSwapDateIso(todayIso);
+                            setShowSwapModal(true);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <SwapIcon className="w-3.5 h-3.5" />
+                          SWAP ROSTER
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {filteredMatrixAgents.length === 0 ? (
                     <div
@@ -3687,12 +3954,13 @@
                                 {matrixMonthDates.map((d) => {
                                   const { code, role } = getCell(agKey, d.iso);
                                   const badgeStyle = getCodeBadgeStyle(code, role, isDayTheme);
+                                  const cellEditable = canEditDate(d.iso);
                                   return (
                                     <td
                                       key={d.iso}
                                       className={`p-1 text-center border-l ${borderSub}`}
                                     >
-                                      {isAdminSession ? (
+                                      {cellEditable ? (
                                         <select
                                           value={getOptionValueFromCell(code, role)}
                                           onChange={(e) => {
@@ -3758,9 +4026,9 @@
                             : `border ${surfaceBtn}`
                         }`}
                       >
-                        {isAdminSession ? 'Weekly Board & Rebalance' : 'Weekly Board (View-Only)'}
+                        {canEditRoster ? 'Weekly Board & Rebalance' : 'Weekly Board (View-Only)'}
                       </button>
-                      {isAdminSession && (
+                      {canEditRoster && (
                         <button
                           type="button"
                           onClick={() => setPlannerTabMode('builder')}
@@ -3811,7 +4079,7 @@
                           Next Week →
                         </button>
 
-                        {isAdminSession && (
+                        {canEditRoster && (
                           <>
                             <div
                               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${surfaceSub}`}
@@ -3828,7 +4096,7 @@
                               <button
                                 type="button"
                                 onClick={handleRebalanceCheckerMaker}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold flex items-center gap-1 cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 font-extrabold flex items-center gap-1 cursor-pointer"
                               >
                                 <BalanceIcon className="w-3.5 h-3.5" />
                                 REBALANCE CHECKER/MAKER
@@ -3840,7 +4108,9 @@
                               onClick={() => {
                                 setSwapAgentA(getAgentKey(agents[0]) || '');
                                 setSwapAgentB(getAgentKey(agents[1]) || '');
-                                setSwapDateIso(boardWeekStartIso);
+                                setSwapDateIso(
+                                  boardWeekStartIso < todayIso ? todayIso : boardWeekStartIso
+                                );
                                 setShowSwapModal(true);
                               }}
                               className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold flex items-center gap-1 cursor-pointer"
@@ -3849,13 +4119,15 @@
                               SWAP ROSTER
                             </button>
 
-                            <button
-                              type="button"
-                              onClick={() => setShowSheetModal(true)}
-                              className={`px-3 py-1.5 rounded-lg border font-extrabold cursor-pointer ${surfaceBtn}`}
-                            >
-                              UPLOAD SHEET
-                            </button>
+                            {isFullAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => setShowSheetModal(true)}
+                                className={`px-3 py-1.5 rounded-lg border font-extrabold cursor-pointer ${surfaceBtn}`}
+                              >
+                                UPLOAD SHEET
+                              </button>
+                            )}
                           </>
                         )}
                       </div>
@@ -3904,12 +4176,13 @@
                                 {boardWeekDates.map((d) => {
                                   const { code, role } = getCell(agKey, d.iso);
                                   const badgeStyle = getCodeBadgeStyle(code, role, isDayTheme);
+                                  const cellEditable = canEditDate(d.iso);
                                   return (
                                     <td
                                       key={d.iso}
                                       className={`p-1.5 text-center border-l ${borderSub}`}
                                     >
-                                      {isAdminSession ? (
+                                      {cellEditable ? (
                                         <select
                                           value={getOptionValueFromCell(code, role)}
                                           onChange={(e) => {
@@ -3990,8 +4263,7 @@
                       </table>
                     </div>
                   )}
-
-                  {plannerTabMode === 'builder' && isAdminSession && (
+                  {plannerTabMode === 'builder' && canEditRoster && (
                     <div className="space-y-4">
                       <div
                         className={`p-4 rounded-xl border grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs ${surfaceSub}`}
@@ -4002,6 +4274,7 @@
                           </label>
                           <input
                             type="date"
+                            min={isFutureEditor ? todayIso : undefined}
                             value={planStartIso}
                             onChange={(e) => {
                               setPlanStartIso(e.target.value);
@@ -4055,27 +4328,47 @@
                           <label className={`block font-bold mb-1 ${subText}`}>
                             Target Checkers / Day
                           </label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={agents.length}
-                            value={planCheckerTarget}
-                            onChange={(e) => {
-                              setPlanCheckerTarget(Number(e.target.value) || 0);
-                              setDraftOverrides({});
-                            }}
-                            className={`w-full px-3 py-2 rounded-lg border font-bold ${inputClass}`}
-                          />
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              max={agents.length}
+                              value={planCheckerTarget}
+                              onChange={(e) => {
+                                setPlanCheckerTarget(Number(e.target.value) || 0);
+                                setDraftOverrides({});
+                              }}
+                              className={`w-16 px-2.5 py-2 rounded-lg border font-bold ${inputClass}`}
+                            />
+                            <button
+                              type="button"
+                              onClick={handleRebalancePlannedPreview}
+                              className="flex-1 py-2 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <BalanceIcon className="w-3.5 h-3.5" />
+                              Rebalance
+                            </button>
+                          </div>
                         </div>
 
                         <div className="flex flex-col justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={handleApplyRosterPlan}
-                            className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold cursor-pointer shadow-sm"
-                          >
-                            Apply & Save Next Week Roster
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleRebalancePlanDraft}
+                              className="py-2 px-3 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-slate-950 font-extrabold flex items-center justify-center gap-1 cursor-pointer shadow-sm"
+                            >
+                              <BalanceIcon className="w-3.5 h-3.5" />
+                              Rebalance
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleApplyRosterPlan}
+                              className="flex-1 py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold cursor-pointer shadow-sm"
+                            >
+                              Save & Publish
+                            </button>
+                          </div>
                         </div>
                       </div>
 
@@ -4142,10 +4435,22 @@
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className={`font-extrabold ${headingText}`}>
-                            Live Editable Preview — Edit any cell directly before clicking “Apply &
-                            Save Next Week Roster”
+                            Live Editable Preview — Edit or rebalance any cell before/after publishing
                           </span>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isFullAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPasscodeDraft(adminPasscode);
+                                  setShowAccessModal(true);
+                                }}
+                                className={`px-2.5 py-1 rounded-lg border font-bold flex items-center gap-1 cursor-pointer ${surfaceBtn}`}
+                              >
+                                <ShieldIcon className="w-3.5 h-3.5 text-indigo-400" />
+                                Grant Post-Publish Edit Access
+                              </button>
+                            )}
                             {Object.keys(draftOverrides).length > 0 && (
                               <button
                                 type="button"
@@ -4913,9 +5218,10 @@
                   </div>
 
                   <p className={subText}>
-                    Everyone can view the live team roster in Read-Only mode. Only Goutom Das,
-                    Abhishek Sharma R, or admins explicitly added by Goutom with the Admin Passcode
-                    can unlock editing.
+                    Everyone can view the live team roster in Read-Only mode. Authorized Admins
+                    (Goutom Das, Abhishek Sharma R) and teammates granted{' '}
+                    <strong>Post-Publish Future Roster Edit Access</strong> can unlock editing with
+                    their work email and Edit Passcode.
                   </p>
 
                   <form
@@ -5014,17 +5320,19 @@
                           onChange={(e) => setPromoteAdminRole(e.target.value)}
                           className={`px-3 py-2 rounded-lg border font-bold ${inputClass}`}
                         >
-                          <option value="Shift Lead">Shift Lead</option>
-                          <option value="Manager">Manager</option>
-                          <option value="Backup Editor">Backup Editor</option>
-                          <option value="Admin">Admin</option>
+                          <option value="Future Roster Editor">
+                            Future Roster Editor (Post-Publish)
+                          </option>
+                          <option value="Shift Lead">Full Admin · Shift Lead</option>
+                          <option value="Manager">Full Admin · Manager</option>
+                          <option value="Backup Editor">Full Admin · Backup Editor</option>
                         </select>
                         <button
                           type="submit"
                           className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <PlusIcon className="w-3.5 h-3.5" />
-                          Promote to Admin
+                          Grant Access
                         </button>
                       </div>
                     </form>
@@ -5035,7 +5343,7 @@
                     className={`p-3.5 rounded-xl border space-y-2.5 ${surfaceSub}`}
                   >
                     <div className={`font-extrabold ${headingText}`}>
-                      Add Any New Admin by Name & Work Email
+                      Add Any New Admin or Post-Publish Future Roster Editor
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <input
@@ -5059,10 +5367,13 @@
                         onChange={(e) => setNewAdminRole(e.target.value)}
                         className={`px-3 py-2 rounded-lg border font-bold ${inputClass}`}
                       >
-                        <option value="Shift Lead">Shift Lead</option>
-                        <option value="Manager">Manager</option>
-                        <option value="Backup Editor">Backup Editor</option>
-                        <option value="Admin">Admin</option>
+                        <option value="Future Roster Editor">
+                          Future Roster Editor (Post-Publish Future Dates)
+                        </option>
+                        <option value="Shift Lead">Full Admin · Shift Lead</option>
+                        <option value="Manager">Full Admin · Manager</option>
+                        <option value="Backup Editor">Full Admin · Backup Editor</option>
+                        <option value="Admin">Full Admin</option>
                       </select>
                       <input
                         type="text"
@@ -5117,11 +5428,12 @@
 
                   <div className={`p-3.5 rounded-xl border space-y-2 ${surfaceSub}`}>
                     <div className={`font-bold ${headingText}`}>
-                      Shared Admin Edit Passcode (Required to Unlock Editing)
+                      Shared Admin & Post-Publish Edit Passcode (Required to Unlock Editing)
                     </div>
                     <p className={subText}>
-                      Any Admin listed above can unlock edit mode using this shared passcode (or their
-                      personal passcode if set). Everyone else stays in{' '}
+                      Authorized Admins and teammates granted{' '}
+                      <strong>Post-Publish Future Roster Edit Access</strong> below can unlock edit
+                      mode using this passcode. Everyone else stays in{' '}
                       <strong>View-Only Mode</strong>.
                     </p>
                     <div className="flex items-center gap-2 pt-1">
@@ -5137,7 +5449,7 @@
                           if (!passcodeDraft.trim()) return;
                           markMutated();
                           setAdminPasscode(passcodeDraft.trim());
-                          showToast('Updated Shared Admin Edit Passcode!');
+                          showToast('Updated Shared Edit Passcode!');
                         }}
                         className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold cursor-pointer"
                       >
@@ -5146,11 +5458,58 @@
                     </div>
                   </div>
 
-                  <div className={`pt-2 border-t ${borderSub}`}>
-                    <div className={`p-3 rounded-xl border ${surfaceSub} ${subText}`}>
-                      <strong>Teammate Access:</strong> All non-admin teammates automatically see the
-                      full team schedule in <strong>strict View-Only Mode</strong> and can submit or
-                      revoke their own Coming Week-Off requests.
+                  <div className={`pt-2 border-t ${borderSub} space-y-2`}>
+                    <div className={`font-extrabold ${headingText}`}>
+                      Post-Publish Future Roster Edit Access (Team Members)
+                    </div>
+                    <p className={mutedText}>
+                      Turn ON <strong>Future Edit</strong> for any teammate who needs to edit or
+                      rebalance future roster dates after the roster is published (using their work
+                      email + shared Edit Passcode). Past dates remain locked.
+                    </p>
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                      {agents.map((ag) => {
+                        const agKey = getAgentKey(ag);
+                        const emailClean = normalizeWorkEmail(ag.email);
+                        const isFullAdm = admins.some(
+                          (a) =>
+                            a.email.toLowerCase() === emailClean && a.accessScope !== 'future'
+                        );
+                        const hasFuture = isFullAdm || Boolean(futureRosterAccess[emailClean]);
+                        return (
+                          <div
+                            key={agKey}
+                            className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${surfaceSub}`}
+                          >
+                            <div>
+                              <div className={`font-bold ${headingText}`}>
+                                {ag.empName}{' '}
+                                <span className={`font-normal ${mutedText}`}>
+                                  ({ag.empId || 'RZP'})
+                                </span>
+                              </div>
+                              <div className={mutedText}>{ag.email}</div>
+                            </div>
+                            {isFullAdm ? (
+                              <span className="px-2.5 py-1 rounded-lg bg-indigo-600/20 text-indigo-400 font-extrabold">
+                                Full Admin
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleFutureEditor(ag.email, ag.empName)}
+                                className={`px-3 py-1 rounded-lg font-extrabold cursor-pointer ${
+                                  hasFuture
+                                    ? 'bg-emerald-600 text-white'
+                                    : `border ${surfaceBtn}`
+                                }`}
+                              >
+                                {hasFuture ? 'Future Edit: ON' : 'Future Edit: OFF'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -5402,7 +5761,24 @@
                                         </button>
                                       </div>
                                     ) : (
-                                      <div className="flex items-center gap-1.5">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        {ag.email.toLowerCase() !== 'goutom.das@razorpay.com' && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleToggleFutureEditor(ag.email, ag.empName)
+                                            }
+                                            className={`px-2.5 py-1 rounded font-bold cursor-pointer ${
+                                              futureRosterAccess[normalizeWorkEmail(ag.email)]
+                                                ? 'bg-emerald-600 text-white'
+                                                : `border ${surfaceBtn}`
+                                            }`}
+                                          >
+                                            {futureRosterAccess[normalizeWorkEmail(ag.email)]
+                                              ? 'Future Edit: ON'
+                                              : 'Future Edit: OFF'}
+                                          </button>
+                                        )}
                                         <button
                                           type="button"
                                           onClick={() => handleStartEditMember(ag)}
@@ -5773,8 +6149,7 @@
                 </div>
               </div>
             )}
-
-            {showSwapModal && isAdminSession && (
+            {showSwapModal && canEditRoster && (
               <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
                 <div className={`w-full max-w-md rounded-2xl border p-5 space-y-4 text-xs ${modalBoxClass}`}>
                   <div className="flex items-center justify-between">
@@ -5794,6 +6169,7 @@
                       <input
                         type="date"
                         required
+                        min={isFutureEditor ? todayIso : undefined}
                         value={swapDateIso}
                         onChange={(e) => setSwapDateIso(e.target.value)}
                         className={`w-full px-3 py-2 rounded-lg border font-bold ${inputClass}`}
