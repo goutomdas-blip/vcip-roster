@@ -947,10 +947,16 @@
           if (
             empIdCol === -1 &&
             (lower.includes('emp id') ||
+              lower.includes('emp. id') ||
+              lower === 'empid' ||
+              lower === 'eid' ||
               lower === 'id' ||
               lower === 'employee id' ||
               lower === 'emp_id' ||
               lower.includes('emp code') ||
+              lower.includes('employee code') ||
+              lower.includes('agent id') ||
+              lower.includes('staff id') ||
               lower.includes('rzp id'))
           ) {
             empIdCol = idx;
@@ -1276,6 +1282,8 @@
         const [editMemberName, setEditMemberName] = useState('');
         const [editMemberId, setEditMemberId] = useState('');
         const [editMemberEmail, setEditMemberEmail] = useState('');
+        const [inlineEmpIdKey, setInlineEmpIdKey] = useState('');
+        const [inlineEmpIdDraft, setInlineEmpIdDraft] = useState('');
         const [bulkEditIdsMode, setBulkEditIdsMode] = useState(false);
         const [bulkEmpIdDrafts, setBulkEmpIdDrafts] = useState({});
         const [confirmRemoveId, setConfirmRemoveId] = useState('');
@@ -2639,11 +2647,36 @@
           showToast(`Saved ${nameClean} (${idClean})!`);
         };
 
-        const handleOpenQuickEditMember = (ag) => {
+        const handleStartInlineEmpId = (ag) => {
           if (!isAdminSession) return;
-          setBulkEditIdsMode(false);
-          handleStartEditMember(ag);
-          setShowTeamModal(true);
+          const k = getAgentKey(ag);
+          setInlineEmpIdKey(k);
+          setInlineEmpIdDraft(ag.empId && ag.empId !== 'RZP' ? ag.empId : '');
+        };
+
+        const handleSaveInlineEmpId = (agentKey) => {
+          if (!isAdminSession) return;
+          const idClean = inlineEmpIdDraft.trim().toUpperCase() || 'RZP';
+          if (
+            idClean !== 'RZP' &&
+            agents.some(
+              (a) =>
+                getAgentKey(a) !== agentKey &&
+                (a.empId || '').trim().toUpperCase() === idClean
+            )
+          ) {
+            showToast(`Emp ID ${idClean} is already assigned to another team member.`);
+            return;
+          }
+          const target = agents.find((a) => getAgentKey(a) === agentKey);
+          markMutated();
+          setAgents((prev) =>
+            prev.map((ag) => (getAgentKey(ag) === agentKey ? { ...ag, empId: idClean } : ag))
+          );
+          setInlineEmpIdKey('');
+          setInlineEmpIdDraft('');
+          logActivity('Employee ID Updated', `${target?.empName || agentKey} → ${idClean}`);
+          showToast(`Saved Employee ID ${idClean} for ${target?.empName || 'member'}!`);
         };
 
         const handleStartBulkEditIds = () => {
@@ -2667,7 +2700,7 @@
             const rawVal = (bulkEmpIdDrafts[k] ?? ag.empId ?? '').trim().toUpperCase();
             if (rawVal && rawVal !== 'RZP') {
               if (seenIds.has(rawVal)) {
-                showToast(`Duplicate Employee ID "${rawVal}" found. Each member must have a unique ID.`);
+                showToast(`Duplicate Employee ID "${rawVal}" found. Each member needs a unique ID.`);
                 return;
               }
               seenIds.add(rawVal);
@@ -2678,15 +2711,68 @@
             prev.map((ag) => {
               const k = getAgentKey(ag);
               const rawVal = (bulkEmpIdDrafts[k] ?? ag.empId ?? '').trim().toUpperCase();
-              return {
-                ...ag,
-                empId: rawVal || 'RZP'
-              };
+              return { ...ag, empId: rawVal || 'RZP' };
             })
           );
           setBulkEditIdsMode(false);
           logActivity('Bulk Employee IDs Updated', 'Updated Employee IDs for team members');
           showToast('Saved all Employee IDs!');
+        };
+
+        const renderEmpIdControl = (ag, wrapperClass = '') => {
+          const agKey = getAgentKey(ag);
+          const hasRealId = Boolean(ag.empId && ag.empId !== 'RZP');
+          if (!isAdminSession) {
+            return (
+              <div className={`text-[10px] opacity-75 ${wrapperClass}`}>
+                {ag.empId || 'RZP'}
+              </div>
+            );
+          }
+          if (inlineEmpIdKey === agKey) {
+            return (
+              <div
+                className={`flex items-center gap-1 ${wrapperClass}`}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="e.g. RZP8163"
+                  value={inlineEmpIdDraft}
+                  onChange={(e) => setInlineEmpIdDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSaveInlineEmpId(agKey);
+                    } else if (e.key === 'Escape') {
+                      setInlineEmpIdKey('');
+                    }
+                  }}
+                  className={`w-24 px-1.5 py-0.5 rounded border text-[10px] font-extrabold uppercase ${inputClass}`}
+                />
+                <button
+                  type="button"
+                  onClick={() => handleSaveInlineEmpId(agKey)}
+                  className="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-extrabold cursor-pointer"
+                >
+                  Save
+                </button>
+              </div>
+            );
+          }
+          return (
+            <button
+              type="button"
+              onClick={() => handleStartInlineEmpId(ag)}
+              title="Click to enter or edit Employee ID"
+              className={`text-[10px] font-bold underline decoration-dotted cursor-pointer text-left block ${
+                hasRealId ? 'opacity-85 hover:opacity-100' : 'text-blue-400 hover:text-blue-300'
+              } ${wrapperClass}`}
+            >
+              {hasRealId ? `${ag.empId} ✎` : '+ Add Emp ID'}
+            </button>
+          );
         };
 
         const handleSetAllEmpIdsToRzp = () => {
@@ -3062,6 +3148,7 @@
                               className={`p-3 rounded-xl border text-left transition-all ${badgeStyle}`}
                             >
                               <div className="font-bold text-xs truncate">{ag.empName}</div>
+                              {renderEmpIdControl(ag, 'mb-2')}
                               {isAdminSession ? (
                                 <button
                                   type="button"
@@ -3595,24 +3682,7 @@
                                   }`}
                                 >
                                   <div>{ag.empName}</div>
-                                  {isAdminSession ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenQuickEditMember(ag)}
-                                      title="Click to add or edit Employee ID"
-                                      className={`text-[10px] font-semibold underline decoration-dotted cursor-pointer ${
-                                        ag.empId && ag.empId !== 'RZP' ? mutedText : 'text-blue-400'
-                                      }`}
-                                    >
-                                      {ag.empId && ag.empId !== 'RZP'
-                                        ? ag.empId
-                                        : '+ Add Emp ID'}
-                                    </button>
-                                  ) : (
-                                    <div className={`text-[10px] font-normal ${mutedText}`}>
-                                      {ag.empId || 'RZP'}
-                                    </div>
-                                  )}
+                                  {renderEmpIdControl(ag)}
                                 </td>
                                 {matrixMonthDates.map((d) => {
                                   const { code, role } = getCell(agKey, d.iso);
@@ -3829,24 +3899,7 @@
                               <tr key={agKey} className={`border-b ${borderSub}`}>
                                 <td className="py-2 px-3 font-bold">
                                   <div>{ag.empName}</div>
-                                  {isAdminSession ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenQuickEditMember(ag)}
-                                      title="Click to add or edit Employee ID"
-                                      className={`text-[10px] font-semibold underline decoration-dotted cursor-pointer ${
-                                        ag.empId && ag.empId !== 'RZP' ? mutedText : 'text-blue-400'
-                                      }`}
-                                    >
-                                      {ag.empId && ag.empId !== 'RZP'
-                                        ? ag.empId
-                                        : '+ Add Emp ID'}
-                                    </button>
-                                  ) : (
-                                    <div className={`text-[10px] font-normal ${mutedText}`}>
-                                      {ag.empId || 'RZP'}
-                                    </div>
-                                  )}
+                                  {renderEmpIdControl(ag)}
                                 </td>
                                 {boardWeekDates.map((d) => {
                                   const { code, role } = getCell(agKey, d.iso);
@@ -5137,10 +5190,10 @@
                     >
                       <div>
                         <div className={`font-extrabold ${headingText}`}>
-                          Replace “RZP” with Real Employee IDs
+                          Replace “RZP” with Employee IDs
                         </div>
                         <div className={mutedText}>
-                          Enter everyone’s Employee ID (e.g. RZP8163) at once and save in 1 click
+                          Type everyone’s Employee ID (e.g. RZP8163) in one list and save at once
                         </div>
                       </div>
                       {bulkEditIdsMode ? (
@@ -5213,7 +5266,7 @@
                     </form>
                   ) : (
                     <>
-                      <form onSubmit={handleAddMember} className="space-y-2.5">
+                  <form onSubmit={handleAddMember} className="space-y-2.5">
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <input
                             type="text"
@@ -5370,9 +5423,9 @@
                                 )}
                               </div>
                             );
-                          })
-                        )}
-                      </div>
+                      })
+                    )}
+                  </div>
                     </>
                   )}
 
