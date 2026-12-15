@@ -1746,13 +1746,14 @@
         const [rebalanceAvoidConsec, setRebalanceAvoidConsec] = useState(true);
 
         // Weekly Board & Next-Week Checker/Maker Planner Controls
-        const [plannerTabMode, setPlannerTabMode] = useState('board');
+        const [plannerTabMode, setPlannerTabMode] = useState('plan');
         const [boardWeekStartIso, setBoardWeekStartIso] = useState(DEFAULT_NEXT_WEEK_ISO);
         const [planStartIso, setPlanStartIso] = useState(DEFAULT_NEXT_WEEK_ISO);
         const [planCheckerTarget, setPlanCheckerTarget] = useState(2);
-        const [planWoRule, setPlanWoRule] = useState('rotate_2_wo');
-        const [planAvoidConsecutiveChecker, setPlanAvoidConsecutiveChecker] = useState(true);
-        const [planDraftCells, setPlanDraftCells] = useState({});
+        // Performance Scope & Filter State (Default: Overall Starting to Ending)
+        const [perfScope, setPerfScope] = useState('OVERALL');
+        const [perfCustomStart, setPerfCustomStart] = useState('');
+        const [perfCustomEnd, setPerfCustomEnd] = useState('');
 
         // Inline & Bulk Employee ID Editor State
         const [editingEmpIdKey, setEditingEmpIdKey] = useState('');
@@ -1797,10 +1798,7 @@
 
         const [showLogoModal, setShowLogoModal] = useState(false);
         const [logoTextDraft, setLogoTextDraft] = useState(brandLogo.text || 'V');
-        const [logoColorDraft, setLogoColorDraft] = useState(brandLogo.color || '#1e222a');
-        const [logoImageUrlDraft, setLogoImageUrlDraft] = useState(brandLogo.imageUrl || '');
-        const logoFileInputRef = useRef(null);
-
+        // Request Modal State
         const [showRequestModal, setShowRequestModal] = useState(false);
         const [reqAgentKey, setReqAgentKey] = useState('');
         const [reqStartIso, setReqStartIso] = useState(DEFAULT_NEXT_WEEK_ISO);
@@ -1808,9 +1806,12 @@
         const [reqType, setReqType] = useState('WO');
         const [reqNote, setReqNote] = useState('');
 
-        // Break Form State
-        const [breakAgentKey, setBreakAgentKey] = useState('');
-        const [breakType, setBreakType] = useState('Tea Break (15m)');
+        // Redirect non-admins away from Admin-only Activity tab if locked
+        useEffect(() => {
+          if (activeTab === 'activity' && !isFullAdmin) {
+            setActiveTab('overview');
+          }
+        }, [activeTab, isFullAdmin]);
 
         // ============================================================================
         // AUTH & ACCESS HANDLERS
@@ -2118,29 +2119,21 @@
 
           const applied = applyParsedSheetData(parsed, {
             closeModal,
-            silent: false,
+            silent,
             rawSignature: normalizedSig
           });
 
-          if (applied && saveLink) {
+          if (applied || saveLink) {
             markMutated();
-            setLinkedSheetUrl(targetUrl);
+            if (saveLink) {
+              setLinkedSheetUrl(targetUrl);
+              setSheetUrlInput(targetUrl);
+            }
             setLinkedSheetLastSync(syncStamp);
           }
         };
 
-        const handleUnlinkGoogleSheet = () => {
-          if (!isFullAdmin) return;
-          markMutated();
-          setLinkedSheetUrl('');
-          setLinkedSheetLastSync('');
-          setLinkedSheetAutoSync(false);
-          setSheetUrlInput('');
-          lastSheetSignatureRef.current = '';
-          showToast('Unlinked Google Sheet URL.');
-        };
-
-        // Automatic Background Google Sheet Sync (On Load, Every 30s, and on Tab Focus)
+        // Automatic Background Google Sheet Sync (On Load, Every 15s, and on Tab Focus)
         useEffect(() => {
           if (
             !canEditRoster ||
@@ -2151,16 +2144,40 @@
             return undefined;
           }
 
-          const runAutoPull = () => {
-            handleLinkAndSyncGoogleSheet(linkedSheetUrl, {
-              saveLink: true,
-              closeModal: false,
-              silent: true
-            });
+          const runAutoPull = async () => {
+            const result = await fetchCsvFromGoogleSheetUrl(linkedSheetUrl);
+            if (!result.csv) {
+              setSheetAutoStatus('needs_viewer_access');
+              return;
+            }
+            setSheetAutoStatus('connected');
+            const normalizedSig = result.csv.replace(/\r\n/g, '\n').trim();
+            if (lastSheetSignatureRef.current === normalizedSig) return;
+            const parsed = parseRosterSheetText(result.csv, sheetFallbackMonth);
+            if (parsed && !parsed.error) {
+              const syncStamp = new Date().toLocaleString('en-IN', {
+                day: '2-digit',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: true
+              });
+              const applied = applyParsedSheetData(parsed, {
+                closeModal: false,
+                silent: true,
+                rawSignature: normalizedSig
+              });
+              if (applied) {
+                markMutated();
+                setLinkedSheetLastSync(syncStamp);
+                showToast(`Auto-synced latest updates from Google Sheet (${syncStamp})`);
+              }
+            }
           };
 
           runAutoPull();
-          const intervalId = setInterval(runAutoPull, 30000);
+          const intervalId = setInterval(runAutoPull, 15000);
           const onFocusOrVisible = () => {
             if (document.visibilityState === 'visible') {
               runAutoPull();
@@ -2174,7 +2191,7 @@
             window.removeEventListener('focus', onFocusOrVisible);
             document.removeEventListener('visibilitychange', onFocusOrVisible);
           };
-        }, [canEditRoster, linkedSheetAutoSync, linkedSheetUrl, cloudSyncState]);
+        }, [canEditRoster, linkedSheetAutoSync, linkedSheetUrl, cloudSyncState, sheetFallbackMonth]);
 
         // Automatic 2-Way Push: Dashboard Edits -> Linked Google Sheet Webhook
         const pushRosterToGoogleSheetWebhook = async (targetAgents, targetRoles, targetIsos) => {
@@ -2184,8 +2201,8 @@
             Array.isArray(targetIsos) && targetIsos.length > 0
               ? targetIsos
               : enumerateDateRangeIso(
-                  getStrictlyNextMondayIso(todayIso),
-                  addDaysIso(getStrictlyNextMondayIso(todayIso), 6)
+                  addDaysIso(todayIso, -7),
+                  addDaysIso(getStrictlyNextMondayIso(todayIso), 21)
                 );
 
           const rowsPayload = targetAgents.map((ag) => {
@@ -2227,12 +2244,12 @@
           }
           const nextMon = getStrictlyNextMondayIso(todayIso);
           const syncWindowIsos = enumerateDateRangeIso(
-            addDaysIso(nextMon, -7),
-            addDaysIso(nextMon, 13)
+            addDaysIso(todayIso, -7),
+            addDaysIso(nextMon, 21)
           );
           const t = setTimeout(() => {
             pushRosterToGoogleSheetWebhook(agents, roleAssignments, syncWindowIsos);
-          }, 900);
+          }, 450);
           return () => clearTimeout(t);
         }, [agents, roleAssignments, sheetWebhookUrl, todayIso]);
 
@@ -2676,6 +2693,13 @@
           setPlanDraftCells(draft);
         };
 
+        // Auto-populate Next Week draft whenever agents load so the builder is never empty
+        useEffect(() => {
+          if (agents.length > 0 && Object.keys(planDraftCells).length === 0) {
+            buildNextWeekDraftSchedule(planStartIso);
+          }
+        }, [agents.length]);
+
         const handlePublishNextWeekDraft = () => {
           if (!canEditRoster) {
             showToast('Unlock Admin or Future Editor Access first.');
@@ -2817,39 +2841,6 @@
           showToast(`Rejected request from ${req.empName}.`);
         };
 
-        const handleStartBreak = (e) => {
-          e.preventDefault();
-          const targetKey = breakAgentKey || (agents[0] ? getAgentKey(agents[0]) : '');
-          const ag = agents.find((a) => getAgentKey(a) === targetKey);
-          if (!ag) return;
-          markMutated();
-          const entry = {
-            id: `brk-${Date.now()}`,
-            dateIso: todayIso,
-            agentKey: targetKey,
-            empName: ag.empName,
-            type: breakType,
-            startMs: Date.now(),
-            startLabel: liveClockBadge.timeStr,
-            endLabel: '',
-            durationMin: 0
-          };
-          setBreakLogs((prev) => [entry, ...prev]);
-          showToast(`Started ${breakType} for ${ag.empName}`);
-        };
-
-        const handleEndBreak = (brkId) => {
-          markMutated();
-          setBreakLogs((prev) =>
-            prev.map((b) => {
-              if (b.id !== brkId || b.endLabel) return b;
-              const mins = Math.max(1, Math.round((Date.now() - b.startMs) / 60000));
-              return { ...b, endLabel: liveClockBadge.timeStr, durationMin: mins };
-            })
-          );
-          showToast('Ended break.');
-        };
-
         const handleLogoFileUpload = (e) => {
           const file = e.target.files?.[0];
           if (!file) return;
@@ -2907,6 +2898,129 @@
           () => allDates.filter((d) => d.monthKey === rosterMonthKey),
           [allDates, rosterMonthKey]
         );
+
+        const overallRosterBounds = useMemo(() => {
+          let minIso = '';
+          let maxIso = '';
+          visibleAgents.forEach((ag) => {
+            const sched = ag.schedule || {};
+            Object.keys(sched).forEach((iso) => {
+              if (sched[iso]) {
+                if (!minIso || iso < minIso) minIso = iso;
+                if (!maxIso || iso > maxIso) maxIso = iso;
+              }
+            });
+          });
+          return {
+            startIso: minIso || rosterStartIso,
+            endIso: maxIso || rosterEndIso
+          };
+        }, [visibleAgents, rosterStartIso, rosterEndIso]);
+
+        const performanceDates = useMemo(() => {
+          if (perfScope === 'OVERALL') {
+            return allDates.filter(
+              (d) =>
+                d.iso >= overallRosterBounds.startIso && d.iso <= overallRosterBounds.endIso
+            );
+          }
+          if (perfScope === 'CUSTOM') {
+            const s = perfCustomStart || overallRosterBounds.startIso;
+            const e = perfCustomEnd && perfCustomEnd >= s ? perfCustomEnd : overallRosterBounds.endIso;
+            return allDates.filter((d) => d.iso >= s && d.iso <= e);
+          }
+          return allDates.filter((d) => d.monthKey === perfScope);
+        }, [allDates, perfScope, perfCustomStart, perfCustomEnd, overallRosterBounds]);
+
+        const performanceSummary = useMemo(() => {
+          const rows = visibleAgents.map((ag) => {
+            const k = getAgentKey(ag);
+            let work = 0;
+            let mk = 0;
+            let chk = 0;
+            let tr = 0;
+            let wo = 0;
+            let pl = 0;
+            let sl = 0;
+            let oh = 0;
+            let mh = 0;
+
+            performanceDates.forEach((d) => {
+              const c = getCell(k, d.iso);
+              if (isWorkingCode(c.code)) {
+                work += 1;
+                if (c.role === 'C') chk += 1;
+                else if (c.role === 'TR') tr += 1;
+                else mk += 1;
+              } else if (c.code === 'WO') {
+                wo += 1;
+              } else if (c.code === 'PL') {
+                pl += 1;
+              } else if (c.code === 'SL') {
+                sl += 1;
+              } else if (c.code === 'OH') {
+                oh += 1;
+              } else if (c.code === 'MH') {
+                mh += 1;
+              }
+            });
+
+            const totalLeaves = pl + sl + oh + mh;
+            const allDays = work + wo + totalLeaves;
+            const checkerPct = work > 0 ? Math.round((chk / work) * 100) : 0;
+
+            return {
+              agent: ag,
+              key: k,
+              work,
+              mk,
+              chk,
+              tr,
+              wo,
+              pl,
+              sl,
+              oh,
+              mh,
+              totalLeaves,
+              allDays,
+              checkerPct
+            };
+          });
+
+          const totals = rows.reduce(
+            (acc, r) => ({
+              work: acc.work + r.work,
+              mk: acc.mk + r.mk,
+              chk: acc.chk + r.chk,
+              tr: acc.tr + r.tr,
+              wo: acc.wo + r.wo,
+              pl: acc.pl + r.pl,
+              sl: acc.sl + r.sl,
+              oh: acc.oh + r.oh,
+              mh: acc.mh + r.mh,
+              totalLeaves: acc.totalLeaves + r.totalLeaves,
+              allDays: acc.allDays + r.allDays
+            }),
+            {
+              work: 0,
+              mk: 0,
+              chk: 0,
+              tr: 0,
+              wo: 0,
+              pl: 0,
+              sl: 0,
+              oh: 0,
+              mh: 0,
+              totalLeaves: 0,
+              allDays: 0
+            }
+          );
+
+          const overallCheckerPct =
+            totals.work > 0 ? Math.round((totals.chk / totals.work) * 100) : 0;
+
+          return { rows, totals, overallCheckerPct };
+        }, [visibleAgents, performanceDates, roleAssignments]);
 
         const filteredRosterAgents = useMemo(() => {
           const q = rosterSearch.trim().toLowerCase();
@@ -3046,24 +3160,24 @@
 
                   {/* Action Toolbar */}
                   <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextMon = getStrictlyNextMondayIso(todayIso);
+                        setBoardWeekStartIso(nextMon);
+                        setPlanStartIso(nextMon);
+                        buildNextWeekDraftSchedule(nextMon);
+                        setPlannerTabMode('plan');
+                        setActiveTab('planner');
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold flex items-center gap-1.5 cursor-pointer shadow-sm"
+                    >
+                      <CalendarIcon className="w-3.5 h-3.5" />
+                      Prepare Next Week
+                    </button>
+
                     {canEditRoster && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextMon = getStrictlyNextMondayIso(todayIso);
-                            setBoardWeekStartIso(nextMon);
-                            setPlanStartIso(nextMon);
-                            buildNextWeekDraftSchedule(nextMon);
-                            setPlannerTabMode('plan');
-                            setActiveTab('planner');
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold flex items-center gap-1.5 cursor-pointer shadow-sm"
-                        >
-                          <CalendarIcon className="w-3.5 h-3.5" />
-                          Prepare Next Week
-                        </button>
-
                         <button
                           type="button"
                           onClick={() => {
@@ -3075,7 +3189,7 @@
                           className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
                         >
                           <UploadIcon className="w-3.5 h-3.5" />
-                          {linkedSheetUrl ? 'Sheet Linked' : 'Link / Import Sheet'}
+                          {linkedSheetUrl ? 'Sheet Sync Settings' : 'Link / Import Sheet'}
                         </button>
 
                         {linkedSheetUrl && (
@@ -3087,11 +3201,11 @@
                                 setLinkedSheetAutoSync((v) => !v);
                                 showToast(
                                   !linkedSheetAutoSync
-                                    ? 'Auto-Sync ON: Pulling Google Sheet updates every 30s!'
+                                    ? 'Auto-Sync ON: Pulling Google Sheet updates every 15s!'
                                     : 'Auto-Sync paused.'
                                 );
                               }}
-                              title="Automatically pulls changes from your Google Sheet every 30 seconds and when switching tabs"
+                              title="Automatically pulls changes from your Google Sheet every 15 seconds and when switching tabs"
                               className={`px-2.5 py-1.5 rounded-lg border font-extrabold flex items-center gap-1.5 cursor-pointer ${
                                 linkedSheetAutoSync
                                   ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
@@ -3106,7 +3220,7 @@
                                 }`}
                               />
                               <span>
-                                {linkedSheetAutoSync ? 'Auto-Sync: ON (30s)' : 'Auto-Sync: OFF'}
+                                {linkedSheetAutoSync ? 'Auto-Sync: ON (15s)' : 'Auto-Sync: OFF'}
                               </span>
                             </button>
 
@@ -3250,7 +3364,6 @@
                     { id: 'roster', label: 'Roster' },
                     { id: 'planner', label: 'Plan Roster & Checker/Maker' },
                     { id: 'performance', label: 'Performance' },
-                    { id: 'breaks', label: 'Breaks' },
                     {
                       id: 'requests',
                       label: `Requests${
@@ -3259,7 +3372,7 @@
                           : ''
                       }`
                     },
-                    { id: 'activity', label: 'Activity' }
+                    ...(isFullAdmin ? [{ id: 'activity', label: 'Activity' }] : [])
                   ].map((tab) => (
                     <button
                       key={tab.id}
@@ -3285,1425 +3398,318 @@
             ==================================================================== */}
             <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 py-5 space-y-5">
               {/* ==================================================================
-                  TAB 1: OVERVIEW (TODAY'S LIVE SHIFT BOARD)
+                  TAB 5: PERFORMANCE & FAIRNESS DISTRIBUTION (OVERALL START TO END)
               ================================================================== */}
-              {activeTab === 'overview' && (
-                <div className="space-y-5">
-                  {/* KPI Summary Row */}
+              {activeTab === 'performance' && (
+                <div className="space-y-4">
+                  {/* Overall Totals Summary Cards */}
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                    <div className={`p-4 rounded-2xl border ${cardBg}`}>
-                      <div className={`text-[11px] font-bold uppercase ${mutedText}`}>Total Team</div>
-                      <div className={`text-2xl font-black mt-1 ${headingText}`}>
-                        {visibleAgents.length}
-                      </div>
-                    </div>
-
-                    <div className={`p-4 rounded-2xl border ${cardBg}`}>
-                      <div className="text-[11px] font-bold uppercase text-emerald-400">
-                        Working Today
+                    <div className={`p-3.5 rounded-2xl border ${cardBg}`}>
+                      <div className={`text-[11px] font-bold uppercase ${mutedText}`}>
+                        Total Working
                       </div>
                       <div className="text-2xl font-black mt-1 text-emerald-400">
-                        {todayMetrics.working}
+                        {performanceSummary.totals.work}
                       </div>
                     </div>
 
-                    <div className={`p-4 rounded-2xl border ${cardBg}`}>
-                      <div className="text-[11px] font-bold uppercase text-teal-400">
-                        Makers Today
+                    <div className={`p-3.5 rounded-2xl border ${cardBg}`}>
+                      <div className={`text-[11px] font-bold uppercase ${mutedText}`}>
+                        Total Maker
                       </div>
                       <div className="text-2xl font-black mt-1 text-teal-400">
-                        {todayMetrics.makers}
+                        {performanceSummary.totals.mk}
                       </div>
                     </div>
 
-                    <div className={`p-4 rounded-2xl border ${cardBg}`}>
-                      <div className="text-[11px] font-bold uppercase text-amber-400">
-                        Checkers Today
+                    <div className={`p-3.5 rounded-2xl border ${cardBg}`}>
+                      <div className={`text-[11px] font-bold uppercase ${mutedText}`}>
+                        Total Checker
                       </div>
                       <div className="text-2xl font-black mt-1 text-amber-400">
-                        {todayMetrics.checkers}
+                        {performanceSummary.totals.chk}
                       </div>
                     </div>
 
-                    <div className={`p-4 rounded-2xl border ${cardBg}`}>
-                      <div className={`text-[11px] font-bold uppercase ${mutedText}`}>Week Off</div>
-                      <div className={`text-2xl font-black mt-1 ${subText}`}>
-                        {todayMetrics.wo}
-                      </div>
-                    </div>
-
-                    <div className={`p-4 rounded-2xl border ${cardBg}`}>
-                      <div className="text-[11px] font-bold uppercase text-purple-400">
-                        Leave / Holiday
+                    <div className={`p-3.5 rounded-2xl border ${cardBg}`}>
+                      <div className={`text-[11px] font-bold uppercase ${mutedText}`}>
+                        Total PL
                       </div>
                       <div className="text-2xl font-black mt-1 text-purple-400">
-                        {todayMetrics.leave}
+                        {performanceSummary.totals.pl}
+                      </div>
+                    </div>
+
+                    <div className={`p-3.5 rounded-2xl border ${cardBg}`}>
+                      <div className={`text-[11px] font-bold uppercase ${mutedText}`}>
+                        Total SL
+                      </div>
+                      <div className="text-2xl font-black mt-1 text-rose-400">
+                        {performanceSummary.totals.sl}
+                      </div>
+                    </div>
+
+                    <div className={`p-3.5 rounded-2xl border ${cardBg}`}>
+                      <div className={`text-[11px] font-bold uppercase ${mutedText}`}>
+                        Total WO / Holidays
+                      </div>
+                      <div className={`text-2xl font-black mt-1 ${headingText}`}>
+                        {performanceSummary.totals.wo +
+                          performanceSummary.totals.oh +
+                          performanceSummary.totals.mh}
                       </div>
                     </div>
                   </div>
 
-                  {/* Filter & Quick Actions Bar */}
-                  <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${cardBg}`}>
-                    <div>
-                      <h2 className={`text-base font-extrabold ${headingText}`}>
-                        Today&apos;s Live Roster ({formatPrettyIso(todayIso)})
-                      </h2>
-                      <p className={`text-xs ${mutedText}`}>
-                        {canEditRoster
-                          ? 'Update today’s shift/role or click an Employee ID to edit inline'
-                          : 'View-only mode · Submit a Coming Week-Off request anytime'}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <input
-                        type="text"
-                        value={overviewSearch}
-                        onChange={(e) => setOverviewSearch(e.target.value)}
-                        placeholder="Search name or Emp ID..."
-                        className={`px-3 py-1.5 rounded-xl border ${inputClass}`}
-                      />
-
-                      <select
-                        value={overviewStatusFilter}
-                        onChange={(e) => setOverviewStatusFilter(e.target.value)}
-                        className={`px-3 py-1.5 rounded-xl border font-bold ${inputClass}`}
-                      >
-                        <option value="ALL">All Statuses</option>
-                        <option value="WORKING">Working (Maker + Checker)</option>
-                        <option value="MAKER">Maker Only</option>
-                        <option value="CHECKER">Checker Only</option>
-                        <option value="WO">Week Off</option>
-                        <option value="LEAVE">Leave / Holiday</option>
-                      </select>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!reqAgentKey && agents[0]) setReqAgentKey(getAgentKey(agents[0]));
-                          setShowRequestModal(true);
-                        }}
-                        className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold cursor-pointer"
-                      >
-                        + Request Coming Week Off
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Agent Cards Grid */}
-                  {visibleAgents.length === 0 ? (
-                    <div className={`p-10 rounded-2xl border text-center space-y-3 ${cardBg}`}>
-                      <div className={`text-base font-extrabold ${headingText}`}>
-                        No Team Members Loaded Yet
-                      </div>
-                      <p className={`text-xs max-w-md mx-auto ${mutedText}`}>
-                        Unlock Admin Mode and click <strong>Sync Sheet Now</strong> (or{' '}
-                        <strong>Manage Team</strong>) to load your VCIP roster automatically.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                      {visibleAgents
-                        .filter((ag) => {
-                          const q = overviewSearch.trim().toLowerCase();
-                          if (
-                            q &&
-                            !(ag.empName || '').toLowerCase().includes(q) &&
-                            !(ag.empId || '').toLowerCase().includes(q)
-                          ) {
-                            return false;
-                          }
-                          const c = getCell(getAgentKey(ag), todayIso);
-                          if (overviewStatusFilter === 'WORKING') return isWorkingCode(c.code);
-                          if (overviewStatusFilter === 'MAKER')
-                            return isWorkingCode(c.code) && c.role !== 'C' && c.role !== 'TR';
-                          if (overviewStatusFilter === 'CHECKER')
-                            return isWorkingCode(c.code) && c.role === 'C';
-                          if (overviewStatusFilter === 'WO') return c.code === 'WO';
-                          if (overviewStatusFilter === 'LEAVE')
-                            return ['PL', 'SL', 'OH', 'MH'].includes(c.code);
-                          return true;
-                        })
-                        .map((ag) => {
-                          const k = getAgentKey(ag);
-                          const cell = getCell(k, todayIso);
-                          const badgeStyle = getCodeBadgeStyle(cell.code, cell.role, isDayTheme);
-
-                          return (
-                            <div
-                              key={k}
-                              className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 ${cardBg}`}
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <div>
-                                  <div className={`text-sm font-extrabold ${headingText}`}>
-                                    {ag.empName}
-                                  </div>
-                                  {editingEmpIdKey === k && isFullAdmin ? (
-                                    <div className="flex items-center gap-1 mt-1">
-                                      <input
-                                        type="text"
-                                        value={empIdDraftValue}
-                                        onChange={(e) => setEmpIdDraftValue(e.target.value)}
-                                        placeholder="RZP8163"
-                                        className={`w-24 px-2 py-0.5 rounded border text-[11px] font-mono uppercase ${inputClass}`}
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => handleSaveSingleEmpId(k)}
-                                        className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold cursor-pointer"
-                                      >
-                                        Save
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      disabled={!isFullAdmin}
-                                      onClick={() => {
-                                        if (!isFullAdmin) return;
-                                        setEditingEmpIdKey(k);
-                                        setEmpIdDraftValue(
-                                          ag.empId && ag.empId !== 'RZP' ? ag.empId : ''
-                                        );
-                                      }}
-                                      className={`text-[11px] font-mono mt-0.5 ${
-                                        isFullAdmin
-                                          ? 'text-blue-400 hover:underline cursor-pointer'
-                                          : mutedText
-                                      }`}
-                                    >
-                                      {ag.empId && ag.empId !== 'RZP'
-                                        ? ag.empId
-                                        : isFullAdmin
-                                          ? '+ Add Emp ID'
-                                          : 'RZP'}
-                                    </button>
-                                  )}
-                                </div>
-
-                                <span
-                                  className={`px-2.5 py-1 rounded-xl border text-[11px] font-extrabold ${badgeStyle}`}
-                                >
-                                  {formatCellExportLabel(cell.code, cell.role) || 'Unassigned'}
-                                </span>
-                              </div>
-
-                              {canEditDate(todayIso) && (
-                                <select
-                                  value={getOptionValueFromCell(cell.code, cell.role)}
-                                  onChange={(e) => {
-                                    const parsed = getCellFromOptionValue(e.target.value);
-                                    applySingleCellUpdate(k, todayIso, parsed.code, parsed.role);
-                                  }}
-                                  className={`w-full px-3 py-1.5 rounded-xl border text-xs font-extrabold cursor-pointer ${badgeStyle}`}
-                                >
-                                  <option value="BLANK">· Blank</option>
-                                  <option value="P_M">Maker</option>
-                                  <option value="P_C">Checker</option>
-                                  <option value="P_TR">Training</option>
-                                  <option value="WO">WO (Week Off)</option>
-                                  <option value="PL">PL (Leave)</option>
-                                  <option value="SL">SL (Sick Leave)</option>
-                                  <option value="OH">OH (Optional Holiday)</option>
-                                  <option value="MH">MH (Mandatory Holiday)</option>
-                                </select>
-                              )}
-                            </div>
-                          );
-                        })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* ==================================================================
-                  TAB 2: DAILY COUNTS & HEADCOUNT COVERAGE
-              ================================================================== */}
-              {activeTab === 'daily' && (
-                <div className={`p-5 rounded-2xl border space-y-4 ${cardBg}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className={`text-base font-extrabold ${headingText}`}>
-                        Daily Headcount &amp; Checker/Maker Coverage
-                      </h2>
-                      <p className={`text-xs ${mutedText}`}>
-                        Daily working strength, Maker/Checker split, and Week-Off totals
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2 text-xs">
-                      <select
-                        value={rosterMonthKey}
-                        onChange={(e) => setRosterMonthKey(e.target.value)}
-                        className={`px-3 py-1.5 rounded-xl border font-bold ${inputClass}`}
-                      >
-                        {monthOptions.map((m) => (
-                          <option key={m.key} value={m.key}>
-                            {m.title}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="overflow-x-auto rounded-xl border border-slate-800/80">
-                    <table className="w-full text-xs text-left border-collapse">
-                      <thead>
-                        <tr
-                          className={`border-b ${
-                            isDayTheme
-                              ? 'bg-slate-100 border-slate-200'
-                              : 'bg-[#0b101b] border-slate-800'
-                          }`}
-                        >
-                          <th className="py-3 px-4 font-extrabold">Date</th>
-                          <th className="py-3 px-3 font-extrabold">Day</th>
-                          <th className="py-3 px-3 text-center font-extrabold text-emerald-400">
-                            Working
-                          </th>
-                          <th className="py-3 px-3 text-center font-extrabold text-teal-400">
-                            Makers
-                          </th>
-                          <th className="py-3 px-3 text-center font-extrabold text-amber-400">
-                            Checkers
-                          </th>
-                          <th className="py-3 px-3 text-center font-extrabold text-cyan-400">
-                            Training
-                          </th>
-                          <th className="py-3 px-3 text-center font-extrabold">Week Off</th>
-                          <th className="py-3 px-3 text-center font-extrabold text-purple-400">
-                            Leave / Holiday
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rosterMonthDates.map((d) => {
-                          let w = 0;
-                          let m = 0;
-                          let c = 0;
-                          let tr = 0;
-                          let wo = 0;
-                          let lv = 0;
-                          visibleAgents.forEach((ag) => {
-                            const cell = getCell(getAgentKey(ag), d.iso);
-                            if (isWorkingCode(cell.code)) {
-                              w += 1;
-                              if (cell.role === 'C') c += 1;
-                              else if (cell.role === 'TR') tr += 1;
-                              else m += 1;
-                            } else if (cell.code === 'WO') {
-                              wo += 1;
-                            } else if (['PL', 'SL', 'OH', 'MH'].includes(cell.code)) {
-                              lv += 1;
-                            }
-                          });
-
-                          return (
-                            <tr
-                              key={d.iso}
-                              className={`border-b ${
-                                d.iso === todayIso
-                                  ? 'bg-blue-500/15 font-extrabold'
-                                  : isDayTheme
-                                    ? 'border-slate-200 hover:bg-slate-50'
-                                    : 'border-slate-800/70 hover:bg-slate-900/40'
-                              }`}
-                            >
-                              <td className="py-2.5 px-4 font-bold">
-                                {d.fullLabel}{' '}
-                                {d.iso === todayIso && (
-                                  <span className="ml-1.5 px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px]">
-                                    TODAY
-                                  </span>
-                                )}
-                              </td>
-                              <td className={`py-2.5 px-3 ${mutedText}`}>{d.weekday}</td>
-                              <td className="py-2.5 px-3 text-center font-black text-emerald-400">
-                                {w}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-bold text-teal-400">
-                                {m}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-bold text-amber-400">
-                                {c}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-bold text-cyan-400">
-                                {tr}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-bold">{wo}</td>
-                              <td className="py-2.5 px-3 text-center font-bold text-purple-400">
-                                {lv}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* ==================================================================
-                  TAB 3: ROSTER (MONTHLY ROSTER MATRIX + REBALANCE CONTROLS)
-              ================================================================== */}
-              {activeTab === 'roster' && (
-                <div className={`p-5 rounded-2xl border space-y-4 ${cardBg}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className={`text-base font-extrabold ${headingText}`}>
-                        Monthly Roster Matrix
-                      </h2>
-                      <p className={`text-xs ${mutedText}`}>
-                        Select any cell dropdown to update shift/role immediately
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!reqAgentKey && agents[0]) setReqAgentKey(getAgentKey(agents[0]));
-                          setShowRequestModal(true);
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold cursor-pointer"
-                      >
-                        + Request Coming Week Off
-                      </button>
-
-                      <select
-                        value={rosterMonthKey}
-                        onChange={(e) => setRosterMonthKey(e.target.value)}
-                        className={`px-3 py-1.5 rounded-xl border font-bold ${inputClass}`}
-                      >
-                        {monthOptions.map((m) => (
-                          <option key={m.key} value={m.key}>
-                            {m.title}
-                          </option>
-                        ))}
-                      </select>
-
-                      <input
-                        type="text"
-                        value={rosterSearch}
-                        onChange={(e) => setRosterSearch(e.target.value)}
-                        placeholder="Search member..."
-                        className={`px-3 py-1.5 rounded-xl border ${inputClass}`}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Rebalance Roster (Maker / Checker) Control Bar Under Roster Tab */}
-                  {canEditRoster && (
-                    <div
-                      className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${surfaceSub}`}
-                    >
-                      <div className="flex flex-wrap items-center gap-3">
-                        <span className={`font-extrabold ${headingText}`}>
-                          Rebalance Roster (Maker / Checker):
-                        </span>
-
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-bold">Checkers/day:</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={10}
-                            value={rebalanceCheckerCount}
-                            onChange={(e) =>
-                              setRebalanceCheckerCount(Math.max(1, Number(e.target.value) || 1))
-                            }
-                            className={`w-14 px-2 py-1 rounded-lg border text-center font-extrabold ${inputClass}`}
-                          />
-                        </div>
-
-                        <select
-                          value={rebalanceScope}
-                          onChange={(e) => setRebalanceScope(e.target.value)}
-                          className={`px-2.5 py-1 rounded-lg border font-bold ${inputClass}`}
-                        >
-                          <option value="next_week">
-                            Next Week Only (Current Week Untouched)
-                          </option>
-                          <option value="future_month">
-                            All Future Dates in Selected Month
-                          </option>
-                          {isFullAdmin && (
-                            <option value="entire_month">Entire Selected Month</option>
+                  {/* Detailed Per-Agent Overall Breakdown Table */}
+                  <div className={`p-5 rounded-2xl border space-y-4 ${cardBg}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className={`text-base font-extrabold ${headingText}`}>
+                            Checker / Maker Fairness &amp; Overall Workload Distribution
+                          </h2>
+                          {performanceDates.length > 0 && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/40 text-blue-300 text-[11px] font-extrabold">
+                              {performanceDates[0].fullLabel} →{' '}
+                              {performanceDates[performanceDates.length - 1].fullLabel} (
+                              {performanceDates.length} days)
+                            </span>
                           )}
+                        </div>
+                        <p className={`text-xs mt-0.5 ${mutedText}`}>
+                          Complete starting-to-ending breakdown of Working, Maker, Checker,
+                          Training, WO, PL, SL, OH, MH, and total scheduled days for every agent
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <select
+                          value={perfScope}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPerfScope(val);
+                            if (val === 'CUSTOM') {
+                              if (!perfCustomStart) setPerfCustomStart(overallRosterBounds.startIso);
+                              if (!perfCustomEnd) setPerfCustomEnd(overallRosterBounds.endIso);
+                            }
+                          }}
+                          className={`px-3 py-1.5 rounded-xl border font-bold ${inputClass}`}
+                        >
+                          <option value="OVERALL">Overall (Starting to Ending)</option>
+                          <option value="CUSTOM">Custom Start → End Date</option>
+                          {monthOptions.map((m) => (
+                            <option key={m.key} value={m.key}>
+                              Month: {m.title}
+                            </option>
+                          ))}
                         </select>
 
-                        <label className="flex items-center gap-1.5 cursor-pointer font-bold">
-                          <input
-                            type="checkbox"
-                            checked={rebalanceAvoidConsec}
-                            onChange={(e) => setRebalanceAvoidConsec(e.target.checked)}
-                          />
-                          <span>Avoid consecutive Checker days</span>
-                        </label>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleRunRosterTabRebalance}
-                          className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black flex items-center gap-1.5 cursor-pointer shadow-sm"
-                        >
-                          <BalanceIcon className="w-3.5 h-3.5" />
-                          <span>REBALANCE ROSTER</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleOpenSwapModal(getStrictlyNextMondayIso(todayIso))}
-                          className={`px-3 py-1.5 rounded-lg border font-extrabold flex items-center gap-1.5 cursor-pointer ${surfaceBtn}`}
-                        >
-                          <SwapIcon className="w-3.5 h-3.5" />
-                          <span>SWAP ROSTER</span>
-                        </button>
+                        {perfScope === 'CUSTOM' && (
+                          <>
+                            <input
+                              type="date"
+                              value={perfCustomStart || overallRosterBounds.startIso}
+                              onChange={(e) => setPerfCustomStart(e.target.value)}
+                              className={`px-2.5 py-1.5 rounded-xl border font-bold ${inputClass}`}
+                            />
+                            <span className={mutedText}>to</span>
+                            <input
+                              type="date"
+                              value={perfCustomEnd || overallRosterBounds.endIso}
+                              onChange={(e) => setPerfCustomEnd(e.target.value)}
+                              className={`px-2.5 py-1.5 rounded-xl border font-bold ${inputClass}`}
+                            />
+                          </>
+                        )}
                       </div>
                     </div>
-                  )}
 
-                  {/* Scrollable Monthly Matrix Table */}
-                  <div className="overflow-x-auto rounded-xl border border-slate-800/80">
-                    <table className="w-full text-xs text-left border-collapse">
-                      <thead>
-                        <tr
-                          className={`border-b ${
-                            isDayTheme
-                              ? 'bg-slate-100 border-slate-200'
-                              : 'bg-[#0b101b] border-slate-800'
-                          }`}
-                        >
-                          <th
-                            className={`sticky left-0 z-20 py-3 px-4 font-extrabold min-w-[180px] ${
-                              isDayTheme ? 'bg-slate-100' : 'bg-[#0b101b]'
+                    <div className="overflow-x-auto rounded-xl border border-slate-800/80">
+                      <table className="w-full text-xs text-left border-collapse">
+                        <thead>
+                          <tr
+                            className={`border-b ${
+                              isDayTheme
+                                ? 'bg-slate-100 border-slate-200'
+                                : 'bg-[#0b101b] border-slate-800'
                             }`}
                           >
-                            Team Member
-                          </th>
-                          {rosterMonthDates.map((d) => (
-                            <th
-                              key={d.iso}
-                              className={`py-2.5 px-2 text-center min-w-[104px] ${
-                                d.iso === todayIso ? 'bg-blue-600 text-white' : ''
-                              }`}
-                            >
-                              <div
-                                className={`text-[10px] font-bold ${
-                                  d.iso === todayIso ? 'text-blue-100' : mutedText
-                                }`}
-                              >
-                                {d.weekday}
-                              </div>
-                              <div className="font-extrabold">{d.shortLabel}</div>
+                            <th className="py-3 px-4 font-extrabold min-w-[170px]">Team Member</th>
+                            <th className="py-3 px-3 text-center font-extrabold text-emerald-400">
+                              Working Days
                             </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredRosterAgents.map((ag) => {
-                          const k = getAgentKey(ag);
-                          return (
+                            <th className="py-3 px-3 text-center font-extrabold text-teal-400">
+                              Maker Days
+                            </th>
+                            <th className="py-3 px-3 text-center font-extrabold text-amber-400">
+                              Checker Days
+                            </th>
+                            <th className="py-3 px-3 text-center font-extrabold text-cyan-400">
+                              Training
+                            </th>
+                            <th className="py-3 px-3 text-center font-extrabold">Week Offs</th>
+                            <th className="py-3 px-3 text-center font-extrabold text-purple-400">
+                              PL
+                            </th>
+                            <th className="py-3 px-3 text-center font-extrabold text-rose-400">
+                              SL
+                            </th>
+                            <th className="py-3 px-3 text-center font-extrabold text-indigo-400">
+                              OH / MH
+                            </th>
+                            <th className="py-3 px-3 text-center font-extrabold text-fuchsia-400">
+                              All Leaves
+                            </th>
+                            <th className="py-3 px-3 text-center font-extrabold text-blue-400">
+                              Total Days
+                            </th>
+                            <th className="py-3 px-4 font-extrabold min-w-[150px]">
+                              Checker Share
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {performanceSummary.rows.map((r) => (
                             <tr
-                              key={k}
+                              key={r.key}
                               className={`border-b ${
                                 isDayTheme
                                   ? 'border-slate-200 hover:bg-slate-50'
                                   : 'border-slate-800/70 hover:bg-slate-900/40'
                               }`}
                             >
-                              <td
-                                className={`sticky left-0 z-10 py-2.5 px-4 border-r ${
-                                  isDayTheme
-                                    ? 'bg-white border-slate-200'
-                                    : 'bg-[#0d1322] border-slate-800/80'
-                                }`}
-                              >
-                                <div className={`font-extrabold ${headingText}`}>{ag.empName}</div>
-                                {editingEmpIdKey === k && isFullAdmin ? (
-                                  <div className="flex items-center gap-1 mt-1">
-                                    <input
-                                      type="text"
-                                      value={empIdDraftValue}
-                                      onChange={(e) => setEmpIdDraftValue(e.target.value)}
-                                      placeholder="RZP8163"
-                                      className={`w-24 px-1.5 py-0.5 rounded border text-[10px] font-mono uppercase ${inputClass}`}
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => handleSaveSingleEmpId(k)}
-                                      className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold cursor-pointer"
-                                    >
-                                      Save
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled={!isFullAdmin}
-                                    onClick={() => {
-                                      if (!isFullAdmin) return;
-                                      setEditingEmpIdKey(k);
-                                      setEmpIdDraftValue(
-                                        ag.empId && ag.empId !== 'RZP' ? ag.empId : ''
-                                      );
-                                    }}
-                                    className={`text-[10px] font-mono ${
-                                      isFullAdmin
-                                        ? 'text-blue-400 hover:underline cursor-pointer'
-                                        : mutedText
-                                    }`}
-                                  >
-                                    {ag.empId && ag.empId !== 'RZP'
-                                      ? ag.empId
-                                      : isFullAdmin
-                                        ? '+ Add Emp ID'
-                                        : 'RZP'}
-                                  </button>
-                                )}
+                              <td className="py-2.5 px-4">
+                                <div className={`font-extrabold ${headingText}`}>
+                                  {r.agent.empName}
+                                </div>
+                                <div className={`text-[10px] font-mono ${mutedText}`}>
+                                  {r.agent.empId || 'RZP'}
+                                </div>
                               </td>
-
-                              {rosterMonthDates.map((d) => {
-                                const cell = getCell(k, d.iso);
-                                const badgeClass = getCodeBadgeStyle(
-                                  cell.code,
-                                  cell.role,
-                                  isDayTheme
-                                );
-                                const editable = canEditDate(d.iso);
-
-                                return (
-                                  <td
-                                    key={d.iso}
-                                    className={`p-1.5 text-center ${
-                                      d.iso === todayIso ? 'bg-blue-500/10' : ''
-                                    }`}
-                                  >
-                                    {editable ? (
-                                      <select
-                                        value={getOptionValueFromCell(cell.code, cell.role)}
-                                        onChange={(e) => {
-                                          const parsed = getCellFromOptionValue(e.target.value);
-                                          applySingleCellUpdate(k, d.iso, parsed.code, parsed.role);
-                                        }}
-                                        className={`w-full px-2 py-1.5 rounded-xl border text-[11px] font-extrabold text-center cursor-pointer ${badgeClass}`}
-                                      >
-                                        <option value="BLANK">·</option>
-                                        <option value="P_M">Maker</option>
-                                        <option value="P_C">Checker</option>
-                                        <option value="P_TR">Training</option>
-                                        <option value="HD_M">Maker (HD)</option>
-                                        <option value="HD_C">Checker (HD)</option>
-                                        <option value="WO">WO</option>
-                                        <option value="PL">PL</option>
-                                        <option value="SL">SL</option>
-                                        <option value="OH">OH</option>
-                                        <option value="MH">MH</option>
-                                      </select>
-                                    ) : (
-                                      <div
-                                        className={`w-full px-2 py-1.5 rounded-xl border text-[11px] font-extrabold ${badgeClass}`}
-                                      >
-                                        {formatCellExportLabel(cell.code, cell.role) || '·'}
-                                      </div>
-                                    )}
-                                  </td>
-                                );
-                              })}
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* ==================================================================
-                  TAB 4: PLAN ROSTER & CHECKER/MAKER (WEEKLY BOARD & PREPARE NEXT WEEK)
-              ================================================================== */}
-              {activeTab === 'planner' && (
-                <div className="space-y-4">
-                  {/* Sub-Navigation Switcher */}
-                  <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${cardBg}`}>
-                    <div>
-                      <h2 className={`text-base font-extrabold ${headingText}`}>
-                        Plan Roster &amp; Checker / Maker
-                      </h2>
-                      <p className={`text-xs ${mutedText}`}>
-                        Manage Weekly Checker/Maker assignments or build &amp; publish Next Week&apos;s
-                        roster
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setPlannerTabMode('board')}
-                        className={`px-3.5 py-1.5 rounded-lg font-extrabold cursor-pointer ${
-                          plannerTabMode === 'board'
-                            ? 'bg-blue-600 text-white'
-                            : surfaceBtn + ' border'
-                        }`}
-                      >
-                        Weekly Checker/Maker Board
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (Object.keys(planDraftCells).length === 0) {
-                            buildNextWeekDraftSchedule(planStartIso);
-                          }
-                          setPlannerTabMode('plan');
-                        }}
-                        className={`px-3.5 py-1.5 rounded-lg font-extrabold cursor-pointer ${
-                          plannerTabMode === 'plan'
-                            ? 'bg-amber-500 text-slate-950'
-                            : surfaceBtn + ' border'
-                        }`}
-                      >
-                        Prepare Next Week
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Mode A: Weekly Checker / Maker Board */}
-                  {plannerTabMode === 'board' && (
-                    <div className={`p-5 rounded-2xl border space-y-4 ${cardBg}`}>
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <button
-                            type="button"
-                            onClick={() => setBoardWeekStartIso((w) => addDaysIso(w, -7))}
-                            className={`px-3 py-1.5 rounded-lg border font-bold cursor-pointer ${surfaceBtn}`}
-                          >
-                            ← Prev Week
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setBoardWeekStartIso(getStrictlyNextMondayIso(todayIso))}
-                            className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-extrabold cursor-pointer"
-                          >
-                            Next Week ({getStrictlyNextMondayIso(todayIso)})
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setBoardWeekStartIso((w) => addDaysIso(w, 7))}
-                            className={`px-3 py-1.5 rounded-lg border font-bold cursor-pointer ${surfaceBtn}`}
-                          >
-                            Next +1 →
-                          </button>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          {canEditRoster && (
-                            <>
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-bold">Checkers/day:</span>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={10}
-                                  value={rebalanceCheckerCount}
-                                  onChange={(e) =>
-                                    setRebalanceCheckerCount(
-                                      Math.max(1, Number(e.target.value) || 1)
-                                    )
-                                  }
-                                  className={`w-14 px-2 py-1.5 rounded-lg border text-center font-extrabold ${inputClass}`}
-                                />
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  rebalanceMakerCheckerForDates(
-                                    boardWeekDates.map((d) => d.iso),
-                                    rebalanceCheckerCount,
-                                    rebalanceAvoidConsec,
-                                    `Week (${boardWeekDates[0]?.shortLabel} – ${boardWeekDates[6]?.shortLabel})`
-                                  )
-                                }
-                                className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black flex items-center gap-1.5 cursor-pointer shadow-sm"
-                              >
-                                <BalanceIcon className="w-3.5 h-3.5" />
-                                <span>REBALANCE THIS WEEK</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => handleOpenSwapModal(boardWeekStartIso)}
-                                className={`px-3 py-1.5 rounded-lg border font-extrabold flex items-center gap-1.5 cursor-pointer ${surfaceBtn}`}
-                              >
-                                <SwapIcon className="w-3.5 h-3.5" />
-                                <span>SWAP</span>
-                              </button>
-                            </>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => handleCopyWeekForGoogleSheet(boardWeekDates, false)}
-                            className={`px-3 py-1.5 rounded-lg border font-extrabold cursor-pointer ${surfaceBtn}`}
-                          >
-                            Copy for Sheet
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="overflow-x-auto rounded-xl border border-slate-800/80">
-                        <table className="w-full text-xs text-left border-collapse">
-                          <thead>
-                            <tr
-                              className={`border-b ${
-                                isDayTheme
-                                  ? 'bg-slate-100 border-slate-200'
-                                  : 'bg-[#0b101b] border-slate-800'
-                              }`}
-                            >
-                              <th className="py-3 px-4 font-extrabold min-w-[175px]">
-                                Team Member
-                              </th>
-                              {boardWeekDates.map((d) => (
-                                <th
-                                  key={d.iso}
-                                  className={`py-2.5 px-2 text-center min-w-[115px] ${
-                                    d.iso === todayIso ? 'bg-blue-600 text-white' : ''
-                                  }`}
-                                >
+                              <td className="py-2.5 px-3 text-center font-black text-emerald-400">
+                                {r.work}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-bold text-teal-400">
+                                {r.mk}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-bold text-amber-400">
+                                {r.chk}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-bold text-cyan-400">
+                                {r.tr}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-bold">{r.wo}</td>
+                              <td className="py-2.5 px-3 text-center font-bold text-purple-400">
+                                {r.pl}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-bold text-rose-400">
+                                {r.sl}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-bold text-indigo-400">
+                                {r.oh + r.mh}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-extrabold text-fuchsia-400">
+                                {r.totalLeaves}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-black text-blue-400">
+                                {r.allDays}
+                              </td>
+                              <td className="py-2.5 px-4">
+                                <div className="flex items-center gap-2.5">
                                   <div
-                                    className={`text-[10px] font-bold ${
-                                      d.iso === todayIso ? 'text-blue-100' : mutedText
+                                    className={`flex-1 h-2 rounded-full overflow-hidden ${
+                                      isDayTheme ? 'bg-slate-200' : 'bg-slate-800'
                                     }`}
                                   >
-                                    {d.weekday}
+                                    <div
+                                      style={{ width: `${Math.min(100, r.checkerPct)}%` }}
+                                      className="h-full rounded-full bg-amber-400"
+                                    />
                                   </div>
-                                  <div className="font-extrabold">{d.shortLabel}</div>
-                                </th>
-                              ))}
-                              <th className="py-3 px-2.5 text-center font-black text-amber-400">
-                                C
-                              </th>
+                                  <span className="font-extrabold w-9 text-right">
+                                    {r.checkerPct}%
+                                  </span>
+                                </div>
+                              </td>
                             </tr>
-                          </thead>
-                          <tbody>
-                            {visibleAgents.map((ag) => {
-                              const k = getAgentKey(ag);
-                              let checkerTotal = 0;
-                              boardWeekDates.forEach((d) => {
-                                const c = getCell(k, d.iso);
-                                if (isWorkingCode(c.code) && c.role === 'C') checkerTotal += 1;
-                              });
-
-                              return (
-                                <tr
-                                  key={k}
-                                  className={`border-b ${
-                                    isDayTheme
-                                      ? 'border-slate-200 hover:bg-slate-50'
-                                      : 'border-slate-800/70 hover:bg-slate-900/40'
-                                  }`}
-                                >
-                                  <td className="py-2.5 px-4">
-                                    <div className={`font-extrabold ${headingText}`}>
-                                      {ag.empName}
-                                    </div>
-                                    <div className={`text-[10px] font-mono ${mutedText}`}>
-                                      {ag.empId || 'RZP'}
-                                    </div>
-                                  </td>
-
-                                  {boardWeekDates.map((d) => {
-                                    const cell = getCell(k, d.iso);
-                                    const badgeClass = getCodeBadgeStyle(
-                                      cell.code,
-                                      cell.role,
-                                      isDayTheme
-                                    );
-                                    const editable = canEditDate(d.iso);
-
-                                    return (
-                                      <td key={d.iso} className="p-1.5 text-center">
-                                        {editable ? (
-                                          <select
-                                            value={getOptionValueFromCell(cell.code, cell.role)}
-                                            onChange={(e) => {
-                                              const parsed = getCellFromOptionValue(
-                                                e.target.value
-                                              );
-                                              applySingleCellUpdate(
-                                                k,
-                                                d.iso,
-                                                parsed.code,
-                                                parsed.role
-                                              );
-                                            }}
-                                            className={`w-full px-2 py-1.5 rounded-xl border text-[11px] font-extrabold text-center cursor-pointer ${badgeClass}`}
-                                          >
-                                            <option value="BLANK">·</option>
-                                            <option value="P_M">Maker</option>
-                                            <option value="P_C">Checker</option>
-                                            <option value="P_TR">Training</option>
-                                            <option value="WO">Week Off</option>
-                                            <option value="PL">PL</option>
-                                            <option value="SL">SL</option>
-                                            <option value="OH">OH</option>
-                                            <option value="MH">MH</option>
-                                          </select>
-                                        ) : (
-                                          <div
-                                            className={`w-full px-2 py-1.5 rounded-xl border text-[11px] font-extrabold ${badgeClass}`}
-                                          >
-                                            {formatCellExportLabel(cell.code, cell.role) || '·'}
-                                          </div>
-                                        )}
-                                      </td>
-                                    );
-                                  })}
-
-                                  <td className="py-2.5 px-2.5 text-center font-black text-amber-400">
-                                    {checkerTotal}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Mode B: Next-Week Checker/Maker Roster Builder & Draft Preview */}
-                  {plannerTabMode === 'plan' && (
-                    <div className={`p-5 rounded-2xl border space-y-4 ${cardBg}`}>
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <h3 className={`text-base font-extrabold ${headingText}`}>
-                            Prepare Next Week Roster · Checker / Maker Builder
-                          </h3>
-                          <p className={`text-xs ${mutedText}`}>
-                            Auto-generates balanced Maker &amp; Checker assignments and Week-Offs for
-                            Next Week without altering today or current week data
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <button
-                            type="button"
-                            onClick={() => handleCopyWeekForGoogleSheet(planWeekDates, true)}
-                            className={`px-3 py-2 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
-                          >
-                            Copy Draft for Google Sheet
-                          </button>
-
-                          {canEditRoster && (
-                            <button
-                              type="button"
-                              onClick={handlePublishNextWeekDraft}
-                              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black cursor-pointer shadow-md"
-                            >
-                              Publish Next Week to Live Roster
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Next-Week Generator Rules Bar */}
-                      <div
-                        className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${surfaceSub}`}
-                      >
-                        <div className="flex flex-wrap items-center gap-3">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold">Week Starting:</span>
-                            <input
-                              type="date"
-                              min={addDaysIso(todayIso, 1)}
-                              value={planWeekDates[0]?.iso || planStartIso}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setPlanStartIso(val);
-                                buildNextWeekDraftSchedule(val);
-                              }}
-                              className={`px-2.5 py-1.5 rounded-lg border font-bold ${inputClass}`}
-                            />
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold">Checkers/day:</span>
-                            <input
-                              type="number"
-                              min={1}
-                              max={10}
-                              value={planCheckerTarget}
-                              onChange={(e) => {
-                                const q = Math.max(1, Number(e.target.value) || 1);
-                                setPlanCheckerTarget(q);
-                                buildNextWeekDraftSchedule(planStartIso, planWoRule, q);
-                              }}
-                              className={`w-14 px-2 py-1.5 rounded-lg border text-center font-extrabold ${inputClass}`}
-                            />
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold">Week-Off Rule:</span>
-                            <select
-                              value={planWoRule}
-                              onChange={(e) => {
-                                const rule = e.target.value;
-                                setPlanWoRule(rule);
-                                buildNextWeekDraftSchedule(planStartIso, rule, planCheckerTarget);
-                              }}
-                              className={`px-2.5 py-1.5 rounded-lg border font-bold ${inputClass}`}
-                            >
-                              <option value="rotate_2_wo">
-                                Auto-Assign 2 Rotating Week-Offs / Agent
-                              </option>
-                              <option value="keep_existing">
-                                Keep Approved WOs &amp; Fill Working Days
-                              </option>
-                              <option value="all_working">All Working (Assign WOs Manually)</option>
-                            </select>
-                          </div>
-
-                          <label className="flex items-center gap-1.5 cursor-pointer font-bold">
-                            <input
-                              type="checkbox"
-                              checked={planAvoidConsecutiveChecker}
-                              onChange={(e) => {
-                                const val = e.target.checked;
-                                setPlanAvoidConsecutiveChecker(val);
-                                buildNextWeekDraftSchedule(
-                                  planStartIso,
-                                  planWoRule,
-                                  planCheckerTarget,
-                                  val
-                                );
-                              }}
-                            />
-                            <span>Avoid consecutive Checker days</span>
-                          </label>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => buildNextWeekDraftSchedule(planStartIso)}
-                          className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black cursor-pointer shadow-sm"
-                        >
-                          Generate / Re-Balance Draft
-                        </button>
-                      </div>
-
-                      {/* Interactive Next-Week Checker/Maker Draft Table */}
-                      <div className="overflow-x-auto rounded-xl border border-slate-800/80">
-                        <table className="w-full text-xs text-left border-collapse">
-                          <thead>
-                            <tr
-                              className={`border-b ${
-                                isDayTheme
-                                  ? 'bg-slate-100 border-slate-200'
-                                  : 'bg-[#0b101b] border-slate-800'
-                              }`}
-                            >
-                              <th className="py-3 px-4 font-extrabold min-w-[175px]">
-                                Team Member
-                              </th>
-                              {planWeekDates.map((d) => (
-                                <th key={d.iso} className="py-2.5 px-2 text-center min-w-[115px]">
-                                  <div className={`text-[10px] font-bold ${mutedText}`}>
-                                    {d.weekday}
-                                  </div>
-                                  <div className="font-extrabold">{d.shortLabel}</div>
-                                </th>
-                              ))}
-                              <th className="py-3 px-2.5 text-center font-black text-emerald-400">
-                                M
-                              </th>
-                              <th className="py-3 px-2.5 text-center font-black text-amber-400">
-                                C
-                              </th>
-                              <th className="py-3 px-2.5 text-center font-black">WO</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {visibleAgents.map((ag) => {
-                              const k = getAgentKey(ag);
-                              let mCount = 0;
-                              let cCount = 0;
-                              let woCount = 0;
-
-                              planWeekDates.forEach((d) => {
-                                const cell =
-                                  planDraftCells[`${k}_${d.iso}`] || getCell(k, d.iso);
-                                if (isWorkingCode(cell.code)) {
-                                  if (cell.role === 'C') cCount += 1;
-                                  else mCount += 1;
-                                } else if (cell.code === 'WO') {
-                                  woCount += 1;
-                                }
-                              });
-
-                              return (
-                                <tr
-                                  key={k}
-                                  className={`border-b ${
-                                    isDayTheme
-                                      ? 'border-slate-200 hover:bg-slate-50'
-                                      : 'border-slate-800/70 hover:bg-slate-900/40'
-                                  }`}
-                                >
-                                  <td className="py-2.5 px-4">
-                                    <div className={`font-extrabold ${headingText}`}>
-                                      {ag.empName}
-                                    </div>
-                                    <div className={`text-[10px] font-mono ${mutedText}`}>
-                                      {ag.empId || 'RZP'}
-                                    </div>
-                                  </td>
-
-                                  {planWeekDates.map((d) => {
-                                    const cell =
-                                      planDraftCells[`${k}_${d.iso}`] || getCell(k, d.iso);
-                                    const badgeClass = getCodeBadgeStyle(
-                                      cell.code,
-                                      cell.role,
-                                      isDayTheme
-                                    );
-
-                                    return (
-                                      <td key={d.iso} className="p-1.5 text-center">
-                                        {canEditRoster ? (
-                                          <select
-                                            value={getOptionValueFromCell(cell.code, cell.role)}
-                                            onChange={(e) => {
-                                              const parsed = getCellFromOptionValue(
-                                                e.target.value
-                                              );
-                                              setPlanDraftCells((prev) => ({
-                                                ...prev,
-                                                [`${k}_${d.iso}`]: parsed
-                                              }));
-                                            }}
-                                            className={`w-full px-2 py-1.5 rounded-xl border text-[11px] font-extrabold text-center cursor-pointer ${badgeClass}`}
-                                          >
-                                            <option value="BLANK">·</option>
-                                            <option value="P_M">Maker</option>
-                                            <option value="P_C">Checker</option>
-                                            <option value="P_TR">Training</option>
-                                            <option value="WO">Week Off</option>
-                                            <option value="PL">Leave (PL)</option>
-                                            <option value="SL">Sick (SL)</option>
-                                            <option value="OH">Optional (OH)</option>
-                                            <option value="MH">Holiday (MH)</option>
-                                          </select>
-                                        ) : (
-                                          <div
-                                            className={`w-full px-2 py-1.5 rounded-xl border text-[11px] font-extrabold ${badgeClass}`}
-                                          >
-                                            {formatCellExportLabel(cell.code, cell.role) || '·'}
-                                          </div>
-                                        )}
-                                      </td>
-                                    );
-                                  })}
-
-                                  <td className="py-2.5 px-2.5 text-center font-black text-emerald-400">
-                                    {mCount}
-                                  </td>
-                                  <td className="py-2.5 px-2.5 text-center font-black text-amber-400">
-                                    {cCount}
-                                  </td>
-                                  <td className="py-2.5 px-2.5 text-center font-extrabold">
-                                    {woCount}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
+                          ))}
+                        </tbody>
+                        {performanceSummary.rows.length > 0 && (
                           <tfoot>
                             <tr
-                              className={`border-t font-extrabold ${
+                              className={`border-t-2 font-black ${
                                 isDayTheme
                                   ? 'bg-slate-100 border-slate-300'
                                   : 'bg-[#0b101b] border-slate-700'
                               }`}
                             >
-                              <td className="py-2.5 px-4">Daily Coverage (M / C)</td>
-                              {planWeekDates.map((d) => {
-                                let dayM = 0;
-                                let dayC = 0;
-                                visibleAgents.forEach((ag) => {
-                                  const k = getAgentKey(ag);
-                                  const cell =
-                                    planDraftCells[`${k}_${d.iso}`] || getCell(k, d.iso);
-                                  if (isWorkingCode(cell.code)) {
-                                    if (cell.role === 'C') dayC += 1;
-                                    else dayM += 1;
-                                  }
-                                });
-                                return (
-                                  <td key={d.iso} className="py-2.5 px-2 text-center text-[11px]">
-                                    <span className="text-emerald-400">{dayM}M</span> ·{' '}
-                                    <span className="text-amber-400">{dayC}C</span>
-                                  </td>
-                                );
-                              })}
-                              <td colSpan={3} className="py-2.5 px-2 text-center text-blue-400">
-                                Target: {planCheckerTarget} C/day
+                              <td className={`py-3 px-4 uppercase ${headingText}`}>
+                                All Agents Total ({performanceSummary.rows.length})
+                              </td>
+                              <td className="py-3 px-3 text-center text-emerald-400">
+                                {performanceSummary.totals.work}
+                              </td>
+                              <td className="py-3 px-3 text-center text-teal-400">
+                                {performanceSummary.totals.mk}
+                              </td>
+                              <td className="py-3 px-3 text-center text-amber-400">
+                                {performanceSummary.totals.chk}
+                              </td>
+                              <td className="py-3 px-3 text-center text-cyan-400">
+                                {performanceSummary.totals.tr}
+                              </td>
+                              <td className="py-3 px-3 text-center">
+                                {performanceSummary.totals.wo}
+                              </td>
+                              <td className="py-3 px-3 text-center text-purple-400">
+                                {performanceSummary.totals.pl}
+                              </td>
+                              <td className="py-3 px-3 text-center text-rose-400">
+                                {performanceSummary.totals.sl}
+                              </td>
+                              <td className="py-3 px-3 text-center text-indigo-400">
+                                {performanceSummary.totals.oh + performanceSummary.totals.mh}
+                              </td>
+                              <td className="py-3 px-3 text-center text-fuchsia-400">
+                                {performanceSummary.totals.totalLeaves}
+                              </td>
+                              <td className="py-3 px-3 text-center text-blue-400">
+                                {performanceSummary.totals.allDays}
+                              </td>
+                              <td className="py-3 px-4">
+                                <div className="flex items-center gap-2.5">
+                                  <div
+                                    className={`flex-1 h-2 rounded-full overflow-hidden ${
+                                      isDayTheme ? 'bg-slate-200' : 'bg-slate-800'
+                                    }`}
+                                  >
+                                    <div
+                                      style={{
+                                        width: `${Math.min(
+                                          100,
+                                          performanceSummary.overallCheckerPct
+                                        )}%`
+                                      }}
+                                      className="h-full rounded-full bg-amber-400"
+                                    />
+                                  </div>
+                                  <span className="font-extrabold w-9 text-right">
+                                    {performanceSummary.overallCheckerPct}%
+                                  </span>
+                                </div>
                               </td>
                             </tr>
                           </tfoot>
-                        </table>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* ==================================================================
-                  TAB 5: PERFORMANCE & CHECKER/MAKER FAIRNESS
-              ================================================================== */}
-              {activeTab === 'performance' && (
-                <div className={`p-5 rounded-2xl border space-y-4 ${cardBg}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className={`text-base font-extrabold ${headingText}`}>
-                        Checker / Maker Fairness &amp; Workload Distribution
-                      </h2>
-                      <p className={`text-xs ${mutedText}`}>
-                        Tracks Maker days, Checker days, Week-Offs, and Leave balance per agent for{' '}
-                        {rosterMonthKey}
-                      </p>
-                    </div>
-                    <select
-                      value={rosterMonthKey}
-                      onChange={(e) => setRosterMonthKey(e.target.value)}
-                      className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${inputClass}`}
-                    >
-                      {monthOptions.map((m) => (
-                        <option key={m.key} value={m.key}>
-                          {m.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="overflow-x-auto rounded-xl border border-slate-800/80">
-                    <table className="w-full text-xs text-left border-collapse">
-                      <thead>
-                        <tr
-                          className={`border-b ${
-                            isDayTheme
-                              ? 'bg-slate-100 border-slate-200'
-                              : 'bg-[#0b101b] border-slate-800'
-                          }`}
-                        >
-                          <th className="py-3 px-4 font-extrabold">Team Member</th>
-                          <th className="py-3 px-3 text-center font-extrabold text-emerald-400">
-                            Working Days
-                          </th>
-                          <th className="py-3 px-3 text-center font-extrabold text-teal-400">
-                            Maker Days
-                          </th>
-                          <th className="py-3 px-3 text-center font-extrabold text-amber-400">
-                            Checker Days
-                          </th>
-                          <th className="py-3 px-3 text-center font-extrabold">Week Offs</th>
-                          <th className="py-3 px-3 text-center font-extrabold text-purple-400">
-                            Leaves
-                          </th>
-                          <th className="py-3 px-4 font-extrabold">Checker Share</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {visibleAgents.map((ag) => {
-                          const k = getAgentKey(ag);
-                          let workDays = 0;
-                          let makerDays = 0;
-                          let checkerDays = 0;
-                          let woDays = 0;
-                          let leaveDays = 0;
-
-                          rosterMonthDates.forEach((d) => {
-                            const c = getCell(k, d.iso);
-                            if (isWorkingCode(c.code)) {
-                              workDays += 1;
-                              if (c.role === 'C') checkerDays += 1;
-                              else makerDays += 1;
-                            } else if (c.code === 'WO') {
-                              woDays += 1;
-                            } else if (['PL', 'SL', 'OH', 'MH'].includes(c.code)) {
-                              leaveDays += 1;
-                            }
-                          });
-
-                          const checkerPct =
-                            workDays > 0 ? Math.round((checkerDays / workDays) * 100) : 0;
-
-                          return (
-                            <tr
-                              key={k}
-                              className={`border-b ${
-                                isDayTheme
-                                  ? 'border-slate-200 hover:bg-slate-50'
-                                  : 'border-slate-800/70 hover:bg-slate-900/40'
-                              }`}
-                            >
-                              <td className="py-2.5 px-4">
-                                <div className={`font-extrabold ${headingText}`}>{ag.empName}</div>
-                                <div className={`text-[10px] font-mono ${mutedText}`}>
-                                  {ag.empId || 'RZP'}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-black text-emerald-400">
-                                {workDays}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-bold text-teal-400">
-                                {makerDays}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-bold text-amber-400">
-                                {checkerDays}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-bold">{woDays}</td>
-                              <td className="py-2.5 px-3 text-center font-bold text-purple-400">
-                                {leaveDays}
-                              </td>
-                              <td className="py-2.5 px-4">
-                                <div className="flex items-center gap-2">
-                                  <div className="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden">
-                                    <div
-                                      style={{ width: `${checkerPct}%` }}
-                                      className="h-full bg-amber-400 rounded-full"
-                                    />
-                                  </div>
-                                  <span className="font-mono font-bold w-10 text-right">
-                                    {checkerPct}%
-                                  </span>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* ==================================================================
-                  TAB 6: BREAKS TRACKER
-              ================================================================== */}
-              {activeTab === 'breaks' && (
-                <div className={`p-5 rounded-2xl border space-y-4 ${cardBg}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className={`text-base font-extrabold ${headingText}`}>
-                        Live Shift Break Tracker
-                      </h2>
-                      <p className={`text-xs ${mutedText}`}>
-                        Log Tea, Lunch, or Bio breaks in real time
-                      </p>
-                    </div>
-
-                    <form onSubmit={handleStartBreak} className="flex flex-wrap items-center gap-2 text-xs">
-                      <select
-                        value={breakAgentKey || (agents[0] ? getAgentKey(agents[0]) : '')}
-                        onChange={(e) => setBreakAgentKey(e.target.value)}
-                        className={`px-3 py-1.5 rounded-xl border font-bold ${inputClass}`}
-                      >
-                        {visibleAgents.map((ag) => (
-                          <option key={getAgentKey(ag)} value={getAgentKey(ag)}>
-                            {ag.empName}
-                          </option>
-                        ))}
-                      </select>
-
-                      <select
-                        value={breakType}
-                        onChange={(e) => setBreakType(e.target.value)}
-                        className={`px-3 py-1.5 rounded-xl border font-bold ${inputClass}`}
-                      >
-                        <option value="Tea Break (15m)">Tea Break (15m)</option>
-                        <option value="Lunch Break (30m)">Lunch Break (30m)</option>
-                        <option value="Bio Break (10m)">Bio Break (10m)</option>
-                        <option value="Team Huddle">Team Huddle</option>
-                      </select>
-
-                      <button
-                        type="submit"
-                        className="px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold cursor-pointer"
-                      >
-                        Start Break
-                      </button>
-                    </form>
-                  </div>
-
-                  <div className="overflow-x-auto rounded-xl border border-slate-800/80">
-                    <table className="w-full text-xs text-left border-collapse">
-                      <thead>
-                        <tr
-                          className={`border-b ${
-                            isDayTheme
-                              ? 'bg-slate-100 border-slate-200'
-                              : 'bg-[#0b101b] border-slate-800'
-                          }`}
-                        >
-                          <th className="py-3 px-4 font-extrabold">Agent</th>
-                          <th className="py-3 px-3 font-extrabold">Break Type</th>
-                          <th className="py-3 px-3 font-extrabold">Start</th>
-                          <th className="py-3 px-3 font-extrabold">End</th>
-                          <th className="py-3 px-3 font-extrabold">Status / Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {visibleBreakLogs.length === 0 ? (
-                          <tr>
-                            <td colSpan={5} className={`py-6 text-center ${mutedText}`}>
-                              No breaks logged yet today.
-                            </td>
-                          </tr>
-                        ) : (
-                          visibleBreakLogs.map((b) => (
-                            <tr
-                              key={b.id}
-                              className={`border-b ${
-                                isDayTheme ? 'border-slate-200' : 'border-slate-800/70'
-                              }`}
-                            >
-                              <td className="py-2.5 px-4 font-extrabold">{b.empName}</td>
-                              <td className="py-2.5 px-3">{b.type}</td>
-                              <td className="py-2.5 px-3 font-mono">{b.startLabel}</td>
-                              <td className="py-2.5 px-3 font-mono">{b.endLabel || 'Active'}</td>
-                              <td className="py-2.5 px-3">
-                                {!b.endLabel ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleEndBreak(b.id)}
-                                    className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
-                                  >
-                                    End Break
-                                  </button>
-                                ) : (
-                                  <span className="text-emerald-400 font-bold">
-                                    Completed ({b.durationMin}m)
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          ))
                         )}
-                      </tbody>
-                    </table>
+                      </table>
+                    </div>
                   </div>
                 </div>
               )}
 
               {/* ==================================================================
-                  TAB 7: COMING WEEK-OFF & LEAVE REQUESTS
+                  TAB 6: COMING WEEK-OFF & LEAVE REQUESTS
               ================================================================== */}
               {activeTab === 'requests' && (
                 <div className={`p-5 rounded-2xl border space-y-4 ${cardBg}`}>
@@ -4716,14 +3722,13 @@
                         Approving a request automatically updates the live roster
                       </p>
                     </div>
-
                     <button
                       type="button"
                       onClick={() => {
                         if (!reqAgentKey && agents[0]) setReqAgentKey(getAgentKey(agents[0]));
                         setShowRequestModal(true);
                       }}
-                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold cursor-pointer"
+                      className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold cursor-pointer"
                     >
                       + New Week-Off / Leave Request
                     </button>
@@ -4742,9 +3747,11 @@
                           <th className="py-3 px-4 font-extrabold">Team Member</th>
                           <th className="py-3 px-3 font-extrabold">Dates</th>
                           <th className="py-3 px-3 font-extrabold">Type</th>
-                          <th className="py-3 px-3 font-extrabold">Reason / Note</th>
+                          <th className="py-3 px-3 font-extrabold">Note</th>
                           <th className="py-3 px-3 font-extrabold">Status</th>
-                          {isFullAdmin && <th className="py-3 px-3 font-extrabold">Action</th>}
+                          {isFullAdmin && (
+                            <th className="py-3 px-3 text-right font-extrabold">Admin Action</th>
+                          )}
                         </tr>
                       </thead>
                       <tbody>
@@ -4762,34 +3769,34 @@
                                 isDayTheme ? 'border-slate-200' : 'border-slate-800/70'
                               }`}
                             >
-                              <td className="py-2.5 px-4 font-extrabold">
+                              <td className={`py-2.5 px-4 font-extrabold ${headingText}`}>
                                 {r.empName}{' '}
                                 <span className={`font-mono text-[10px] ${mutedText}`}>
                                   ({r.empId})
                                 </span>
                               </td>
-                              <td className="py-2.5 px-3 font-mono">
+                              <td className="py-2.5 px-3 font-bold">
                                 {r.startIso} → {r.endIso}
                               </td>
-                              <td className="py-2.5 px-3 font-bold">{r.code}</td>
+                              <td className="py-2.5 px-3 font-extrabold">{r.code}</td>
                               <td className={`py-2.5 px-3 ${mutedText}`}>{r.note || '—'}</td>
                               <td className="py-2.5 px-3">
                                 <span
-                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                                     r.status === 'Approved'
-                                      ? 'bg-emerald-500/15 text-emerald-400'
+                                      ? 'bg-emerald-500/20 text-emerald-300'
                                       : r.status === 'Rejected'
-                                        ? 'bg-rose-500/15 text-rose-400'
-                                        : 'bg-amber-500/15 text-amber-400'
+                                        ? 'bg-rose-500/20 text-rose-300'
+                                        : 'bg-amber-500/20 text-amber-300'
                                   }`}
                                 >
                                   {r.status}
                                 </span>
                               </td>
                               {isFullAdmin && (
-                                <td className="py-2.5 px-3">
-                                  {r.status === 'Pending' ? (
-                                    <div className="flex items-center gap-1.5">
+                                <td className="py-2.5 px-3 text-right space-x-1.5">
+                                  {r.status === 'Pending' && (
+                                    <>
                                       <button
                                         type="button"
                                         onClick={() => handleApproveRequest(r)}
@@ -4804,9 +3811,7 @@
                                       >
                                         Reject
                                       </button>
-                                    </div>
-                                  ) : (
-                                    <span className={mutedText}>Processed</span>
+                                    </>
                                   )}
                                 </td>
                               )}
@@ -4820,16 +3825,16 @@
               )}
 
               {/* ==================================================================
-                  TAB 8: ACTIVITY AUDIT TRAIL
+                  TAB 7: ACTIVITY & AUDIT LOG (ADMINS ONLY)
               ================================================================== */}
-              {activeTab === 'activity' && (
+              {activeTab === 'activity' && isFullAdmin && (
                 <div className={`p-5 rounded-2xl border space-y-4 ${cardBg}`}>
                   <div>
                     <h2 className={`text-base font-extrabold ${headingText}`}>
-                      Roster Activity &amp; Sync Audit Log
+                      Roster Activity &amp; Audit Log
                     </h2>
                     <p className={`text-xs ${mutedText}`}>
-                      Recent sheet syncs, rebalances, swaps, and week-off approvals
+                      Recent roster updates, Google Sheet syncs, and Next-Week publications
                     </p>
                   </div>
 
@@ -4843,9 +3848,8 @@
                           className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${surfaceSub}`}
                         >
                           <div>
-                            <span className="font-extrabold text-blue-400">{item.action}</span>
-                            <span className="mx-2 text-slate-500">·</span>
-                            <span className={subText}>{item.detail}</span>
+                            <span className={`font-extrabold ${headingText}`}>{item.action}</span>
+                            <span className={`ml-2 ${subText}`}>{item.detail}</span>
                           </div>
                           <div className={`text-[11px] font-mono ${mutedText}`}>
                             {item.actor} · {item.ts}
@@ -4859,20 +3863,15 @@
             </main>
 
             {/* ====================================================================
-                MODAL 1: ADMIN / FUTURE ROSTER EDITOR UNLOCK
+                MODAL 1: ADMIN / FUTURE EDITOR UNLOCK
             ==================================================================== */}
             {showUnlockModal && (
               <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
                 <div className={`w-full max-w-md rounded-2xl border p-5 space-y-4 text-xs ${modalBoxClass}`}>
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className={`text-base font-extrabold ${headingText}`}>
-                        Admin / Future Editor Unlock
-                      </h3>
-                      <p className={mutedText}>
-                        Sign in with your authorized @razorpay.com email &amp; Edit Passcode
-                      </p>
-                    </div>
+                    <h3 className={`text-base font-extrabold ${headingText}`}>
+                      Unlock Admin / Future Roster Editor
+                    </h3>
                     <button
                       type="button"
                       onClick={() => setShowUnlockModal(false)}
@@ -4891,10 +3890,9 @@
                         value={unlockEmailInput}
                         onChange={(e) => setUnlockEmailInput(e.target.value)}
                         placeholder="goutom.das@razorpay.com"
-                        className={`w-full px-3 py-2 rounded-xl border ${inputClass}`}
+                        className={`w-full px-3 py-2 rounded-lg border ${inputClass}`}
                       />
                     </div>
-
                     <div>
                       <label className={`block font-bold mb-1 ${subText}`}>Edit Passcode</label>
                       <input
@@ -4903,16 +3901,14 @@
                         value={unlockPasscodeInput}
                         onChange={(e) => setUnlockPasscodeInput(e.target.value)}
                         placeholder="Enter passcode"
-                        className={`w-full px-3 py-2 rounded-xl border ${inputClass}`}
+                        className={`w-full px-3 py-2 rounded-lg border ${inputClass}`}
                       />
                     </div>
-
                     {unlockErrorMsg && (
-                      <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-400 font-bold">
+                      <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-300 font-bold">
                         {unlockErrorMsg}
                       </div>
                     )}
-
                     <div className="flex items-center justify-end gap-2 pt-1">
                       <button
                         type="button"
@@ -4934,23 +3930,15 @@
             )}
 
             {/* ====================================================================
-                MODAL 2: MANAGE TEAM & BULK EDIT EMPLOYEE IDS
+                MODAL 2: MANAGE TEAM & BULK EMPLOYEE IDS
             ==================================================================== */}
             {showTeamModal && isFullAdmin && (
               <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-                <div
-                  className={`w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border p-5 space-y-4 text-xs ${modalBoxClass}`}
-                >
+                <div className={`w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border p-5 space-y-4 text-xs ${modalBoxClass}`}>
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className={`text-base font-extrabold ${headingText}`}>
-                        Manage Team &amp; Bulk Edit Employee IDs
-                      </h3>
-                      <p className={mutedText}>
-                        Add/remove members, update Employee IDs, or grant Post-Publish Future Roster
-                        Edit Access
-                      </p>
-                    </div>
+                    <h3 className={`text-base font-extrabold ${headingText}`}>
+                      Manage Team &amp; Employee IDs
+                    </h3>
                     <button
                       type="button"
                       onClick={() => setShowTeamModal(false)}
@@ -4960,11 +3948,8 @@
                     </button>
                   </div>
 
-                  {/* Add New Team Member Form */}
-                  <form
-                    onSubmit={handleAddTeamMember}
-                    className={`p-3.5 rounded-xl border grid grid-cols-1 sm:grid-cols-4 gap-2.5 ${surfaceSub}`}
-                  >
+                  {/* Add New Team Member */}
+                  <form onSubmit={handleAddTeamMember} className={`p-3.5 rounded-xl border grid grid-cols-1 sm:grid-cols-4 gap-2 ${surfaceSub}`}>
                     <input
                       type="text"
                       required
@@ -4984,102 +3969,72 @@
                       type="text"
                       value={newMemberEmail}
                       onChange={(e) => setNewMemberEmail(e.target.value)}
-                      placeholder="name@razorpay.com"
+                      placeholder="Work Email (optional)"
                       className={`px-3 py-2 rounded-lg border ${inputClass}`}
                     />
                     <button
                       type="submit"
-                      className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-extrabold flex items-center justify-center gap-1 cursor-pointer"
+                      className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold cursor-pointer"
                     >
-                      <PlusIcon className="w-3.5 h-3.5" />
-                      Add Member
+                      + Add Member
                     </button>
                   </form>
 
-                  {/* Bulk Edit All Employee IDs & Future Edit Permissions */}
+                  {/* Bulk Edit All Employee IDs */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <span className={`font-extrabold ${headingText}`}>
-                        Team Directory ({agents.length} Members)
+                        Bulk Edit All Employee IDs ({agents.length})
                       </span>
                       <button
                         type="button"
                         onClick={handleSaveAllEmpIds}
-                        className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold cursor-pointer"
+                        className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-extrabold cursor-pointer"
                       >
                         Save All Employee IDs
                       </button>
                     </div>
 
-                    <div className="overflow-x-auto rounded-xl border border-slate-800">
-                      <table className="w-full text-xs text-left border-collapse">
-                        <thead>
-                          <tr className="border-b border-slate-800 bg-slate-900/70">
-                            <th className="py-2.5 px-3 font-extrabold">Name</th>
-                            <th className="py-2.5 px-3 font-extrabold">Employee ID</th>
-                            <th className="py-2.5 px-3 font-extrabold">Email</th>
-                            <th className="py-2.5 px-3 font-extrabold">Future Edit Access</th>
-                            <th className="py-2.5 px-3 text-right font-extrabold">Remove</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {agents.map((ag) => {
-                            const k = getAgentKey(ag);
-                            const normEmail = normalizeWorkEmail(ag.email);
-                            const hasFutureEdit = normEmail && Boolean(futureRosterAccess[normEmail]);
+                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                      {agents.map((ag) => {
+                        const k = getAgentKey(ag);
+                        return (
+                          <div
+                            key={k}
+                            className={`p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${surfaceSub}`}
+                          >
+                            <div>
+                              <div className={`font-extrabold ${headingText}`}>{ag.empName}</div>
+                              <div className={`text-[10px] ${mutedText}`}>{ag.email || 'No email'}</div>
+                            </div>
 
-                            return (
-                              <tr key={k} className="border-b border-slate-800/70">
-                                <td className="py-2 px-3 font-bold">{ag.empName}</td>
-                                <td className="py-2 px-3">
-                                  <input
-                                    type="text"
-                                    value={
-                                      Object.prototype.hasOwnProperty.call(bulkEmpIdMap, k)
-                                        ? bulkEmpIdMap[k]
-                                        : ag.empId || 'RZP'
-                                    }
-                                    onChange={(e) =>
-                                      setBulkEmpIdMap((prev) => ({
-                                        ...prev,
-                                        [k]: e.target.value.toUpperCase()
-                                      }))
-                                    }
-                                    className={`w-28 px-2 py-1 rounded border font-mono uppercase ${inputClass}`}
-                                  />
-                                </td>
-                                <td className={`py-2 px-3 ${mutedText}`}>{ag.email || '—'}</td>
-                                <td className="py-2 px-3">
-                                  {normEmail ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleFutureEditAccess(normEmail)}
-                                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
-                                        hasFutureEdit
-                                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                                          : 'bg-slate-800 text-slate-400'
-                                      }`}
-                                    >
-                                      {hasFutureEdit ? 'Future Edit: ON' : 'Future Edit: OFF'}
-                                    </button>
-                                  ) : (
-                                    <span className={mutedText}>Add email first</span>
-                                  )}
-                                </td>
-                                <td className="py-2 px-3 text-right">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveTeamMember(k, ag.empName)}
-                                    className="px-2.5 py-1 rounded bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white font-bold cursor-pointer"
-                                  >
-                                    Remove
-                                  </button>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                value={
+                                  Object.prototype.hasOwnProperty.call(bulkEmpIdMap, k)
+                                    ? bulkEmpIdMap[k]
+                                    : ag.empId || 'RZP'
+                                }
+                                onChange={(e) =>
+                                  setBulkEmpIdMap((prev) => ({
+                                    ...prev,
+                                    [k]: e.target.value.toUpperCase()
+                                  }))
+                                }
+                                className={`w-28 px-2.5 py-1 rounded-lg border font-mono uppercase font-bold ${inputClass}`}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveTeamMember(k, ag.empName)}
+                                className="px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white font-bold cursor-pointer"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -5087,22 +4042,15 @@
             )}
 
             {/* ====================================================================
-                MODAL 3: MANAGE ADMINS, FUTURE EDITORS & PASSCODE
+                MODAL 3: ADMIN & POST-PUBLISH FUTURE ROSTER EDIT ACCESS
             ==================================================================== */}
             {showAdminModal && isFullAdmin && (
               <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-                <div
-                  className={`w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border p-5 space-y-4 text-xs ${modalBoxClass}`}
-                >
+                <div className={`w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border p-5 space-y-4 text-xs ${modalBoxClass}`}>
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className={`text-base font-extrabold ${headingText}`}>
-                        Admins, Future Roster Editors &amp; Edit Passcode
-                      </h3>
-                      <p className={mutedText}>
-                        Control Full Admin access and Post-Publish Future Roster Editor permissions
-                      </p>
-                    </div>
+                    <h3 className={`text-base font-extrabold ${headingText}`}>
+                      Admin &amp; Post-Publish Future Roster Edit Access
+                    </h3>
                     <button
                       type="button"
                       onClick={() => setShowAdminModal(false)}
@@ -5112,15 +4060,110 @@
                     </button>
                   </div>
 
-                  {/* Shared Edit Passcode */}
+                  {/* Full Admins */}
+                  <div className={`p-3.5 rounded-xl border space-y-3 ${surfaceSub}`}>
+                    <div className={`font-extrabold ${headingText}`}>Full Roster Admins</div>
+                    <form onSubmit={handleAddAdmin} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={newAdminName}
+                        onChange={(e) => setNewAdminName(e.target.value)}
+                        placeholder="Admin Name"
+                        className={`px-3 py-1.5 rounded-lg border ${inputClass}`}
+                      />
+                      <input
+                        type="email"
+                        required
+                        value={newAdminEmail}
+                        onChange={(e) => setNewAdminEmail(e.target.value)}
+                        placeholder="name@razorpay.com"
+                        className={`px-3 py-1.5 rounded-lg border ${inputClass}`}
+                      />
+                      <button
+                        type="submit"
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold cursor-pointer"
+                      >
+                        + Add Full Admin
+                      </button>
+                    </form>
+
+                    <div className="space-y-1.5">
+                      {admins.map((a) => (
+                        <div
+                          key={a.email}
+                          className={`p-2 rounded-lg border flex items-center justify-between ${cardBg}`}
+                        >
+                          <div>
+                            <span className={`font-extrabold ${headingText}`}>{a.name}</span>
+                            <span className={`ml-2 ${mutedText}`}>{a.email}</span>
+                          </div>
+                          {a.email.toLowerCase() !== 'goutom.das@razorpay.com' && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveAdmin(a.email)}
+                              className="px-2 py-0.5 rounded bg-rose-600/20 text-rose-300 font-bold cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Post-Publish Future Roster Editors */}
                   <div className={`p-3.5 rounded-xl border space-y-2 ${surfaceSub}`}>
-                    <div className="font-extrabold">Shared Admin &amp; Future Editor Passcode</div>
+                    <div className={`font-extrabold ${headingText}`}>
+                      Post-Publish Future Roster Editors (Can Edit Today &amp; Future Dates Only)
+                    </div>
+                    <p className={mutedText}>
+                      Grant specific team members permission to unlock and edit or rebalance future
+                      roster dates after publishing without modifying past records.
+                    </p>
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                      {nonAdminAgents.map((ag) => {
+                        const email = normalizeWorkEmail(ag.email);
+                        const enabled = Boolean(email && futureRosterAccess[email]);
+                        return (
+                          <div
+                            key={getAgentKey(ag)}
+                            className={`p-2 rounded-lg border flex items-center justify-between ${cardBg}`}
+                          >
+                            <div>
+                              <span className={`font-extrabold ${headingText}`}>{ag.empName}</span>
+                              <span className={`ml-2 ${mutedText}`}>
+                                {email || 'Add work email in Manage Team first'}
+                              </span>
+                            </div>
+                            {email && (
+                              <button
+                                type="button"
+                                onClick={() => toggleFutureEditAccess(email)}
+                                className={`px-3 py-1 rounded-lg font-extrabold cursor-pointer ${
+                                  enabled
+                                    ? 'bg-emerald-600 text-white'
+                                    : surfaceBtn + ' border'
+                                }`}
+                              >
+                                {enabled ? 'Future Edit: ON' : 'Future Edit: OFF'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Shared Edit Passcode */}
+                  <div className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${surfaceSub}`}>
+                    <span className={`font-extrabold ${headingText}`}>Shared Edit Passcode:</span>
                     <div className="flex items-center gap-2">
                       <input
                         type="text"
                         value={newPasscodeDraft}
                         onChange={(e) => setNewPasscodeDraft(e.target.value)}
-                        className={`flex-1 px-3 py-1.5 rounded-lg border font-mono ${inputClass}`}
+                        className={`px-3 py-1.5 rounded-lg border font-mono ${inputClass}`}
                       />
                       <button
                         type="button"
@@ -5128,444 +4171,28 @@
                           if (!newPasscodeDraft.trim()) return;
                           markMutated();
                           setAdminPasscode(newPasscodeDraft.trim());
-                          showToast('Updated shared Edit Passcode!');
+                          showToast('Updated Edit Passcode!');
                         }}
-                        className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-extrabold cursor-pointer"
                       >
-                        Update Passcode
+                        Save Passcode
                       </button>
                     </div>
-                  </div>
-
-                  {/* Add Full Admin */}
-                  <form onSubmit={handleAddAdmin} className={`p-3.5 rounded-xl border space-y-2 ${surfaceSub}`}>
-                    <div className="font-extrabold">Add Full Admin</div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <input
-                        type="text"
-                        required
-                        value={newAdminName}
-                        onChange={(e) => setNewAdminName(e.target.value)}
-                        placeholder="Name"
-                        className={`px-3 py-1.5 rounded-lg border ${inputClass}`}
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={newAdminEmail}
-                        onChange={(e) => setNewAdminEmail(e.target.value)}
-                        placeholder="email@razorpay.com"
-                        className={`px-3 py-1.5 rounded-lg border ${inputClass}`}
-                      />
-                      <button
-                        type="submit"
-                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-extrabold cursor-pointer"
-                      >
-                        + Add Admin
-                      </button>
-                    </div>
-                  </form>
-
-                  {/* Current Admins List */}
-                  <div className="space-y-1.5">
-                    <div className="font-extrabold">Full Admins</div>
-                    {admins.map((adm) => (
-                      <div
-                        key={adm.email}
-                        className={`p-2.5 rounded-xl border flex items-center justify-between ${surfaceSub}`}
-                      >
-                        <div>
-                          <div className="font-bold">{adm.name}</div>
-                          <div className={`text-[11px] ${mutedText}`}>{adm.email}</div>
-                        </div>
-                        {adm.email.toLowerCase() !== 'goutom.das@razorpay.com' ? (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveAdmin(adm.email)}
-                            className="px-2.5 py-1 rounded bg-rose-600/20 text-rose-400 font-bold cursor-pointer"
-                          >
-                            Remove
-                          </button>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-bold">
-                            Owner
-                          </span>
-                        )}
-                      </div>
-                    ))}
                   </div>
                 </div>
               </div>
             )}
 
             {/* ====================================================================
-                MODAL 4: LINK / SYNC GOOGLE SHEET & IMPORT ROSTER
-            ==================================================================== */}
-            {showSheetModal && canEditRoster && (
-              <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-                <div
-                  className={`w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border p-5 space-y-4 text-xs ${modalBoxClass}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className={`text-base font-extrabold ${headingText}`}>
-                        Link &amp; Auto-Sync Roster Google Sheet
-                      </h3>
-                      <p className={mutedText}>
-                        Automatically syncs changes from your Google Sheet every 30s and supports
-                        2-way auto-push back to Sheets
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowSheetModal(false)}
-                      className="p-1 rounded-lg hover:bg-slate-500/20 cursor-pointer"
-                    >
-                      <CloseIcon className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  {/* Option A: Live Google Sheet Link & Auto-Sync */}
-                  <div className={`p-3.5 rounded-xl border space-y-2.5 ${surfaceSub}`}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-extrabold text-emerald-400">
-                        Option A: Live Google Sheet URL (Auto-Syncs Every 30s &amp; On Tab Focus)
-                      </span>
-                      {linkedSheetLastSync && (
-                        <span className="text-[11px] font-bold text-emerald-400">
-                          Last synced: {linkedSheetLastSync}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        type="url"
-                        value={sheetUrlInput}
-                        onChange={(e) => setSheetUrlInput(e.target.value)}
-                        placeholder="https://docs.google.com/spreadsheets/d/..."
-                        className={`flex-1 min-w-[240px] px-3 py-2 rounded-lg border ${inputClass}`}
-                      />
-                      <button
-                        type="button"
-                        disabled={sheetFetchingUrl}
-                        onClick={() =>
-                          handleLinkAndSyncGoogleSheet(sheetUrlInput, {
-                            saveLink: true,
-                            closeModal: true,
-                            silent: false
-                          })
-                        }
-                        className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold cursor-pointer"
-                      >
-                        {sheetFetchingUrl ? 'Syncing...' : 'Save Link & Sync Now'}
-                      </button>
-                      {linkedSheetUrl && isFullAdmin && (
-                        <button
-                          type="button"
-                          onClick={handleUnlinkGoogleSheet}
-                          className="px-3 py-2 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-400 font-bold cursor-pointer"
-                        >
-                          Unlink
-                        </button>
-                      )}
-                    </div>
-
-                    <label className="flex items-center gap-2 cursor-pointer pt-0.5">
-                      <input
-                        type="checkbox"
-                        checked={linkedSheetAutoSync}
-                        onChange={(e) => {
-                          markMutated();
-                          setLinkedSheetAutoSync(e.target.checked);
-                        }}
-                      />
-                      <span>
-                        Auto-sync from this linked Google Sheet automatically (every 30s &amp; on
-                        tab focus)
-                      </span>
-                    </label>
-
-                    {/* Optional 2-Way Auto-Push Back to Google Sheet */}
-                    <div className={`p-3 rounded-lg border space-y-2 ${cardBg}`}>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className={`font-extrabold ${headingText}`}>
-                          Optional: Auto-Push Dashboard Changes Back to Google Sheet
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const scriptCode = `function doPost(e) {\n  var payload = JSON.parse(e.postData.contents);\n  var ss = SpreadsheetApp.getActiveSpreadsheet();\n  var sheet = ss.getSheetByName('Roster') || ss.getSheets()[0];\n  var data = sheet.getDataRange().getValues();\n  var headers = data[0];\n  var dateColMap = {};\n  for (var c = 0; c < headers.length; c++) {\n    var h = headers[c];\n    var iso = h instanceof Date ? Utilities.formatDate(h, Session.getScriptTimeZone(), 'yyyy-MM-dd') : String(h).trim();\n    dateColMap[iso] = c;\n  }\n  payload.rows.forEach(function(row) {\n    for (var r = 1; r < data.length; r++) {\n      if (String(data[r][1]).trim().toLowerCase() === row.empName.toLowerCase() || (row.empId !== 'RZP' && String(data[r][0]).trim().toUpperCase() === row.empId.toUpperCase())) {\n        Object.keys(row.cells).forEach(function(iso) {\n          if (dateColMap[iso] !== undefined) sheet.getRange(r + 1, dateColMap[iso] + 1).setValue(row.cells[iso]);\n        });\n      }\n    }\n  });\n  return ContentService.createTextOutput('OK');\n}`;
-                            if (copyTextToClipboard(scriptCode)) {
-                              showToast('Copied Google Apps Script! Paste in Extensions → Apps Script.');
-                            }
-                          }}
-                          className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
-                        >
-                          Copy Apps Script Code
-                        </button>
-                      </div>
-                      <p className={mutedText}>
-                        To make edits in this dashboard automatically update your Google Sheet cells:
-                        open your Sheet → <strong>Extensions → Apps Script</strong> → paste the
-                        copied script → <strong>Deploy → Web app (Anyone)</strong> → paste the Web
-                        App URL below:
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          type="text"
-                          value={sheetWebhookInput}
-                          onChange={(e) => setSheetWebhookInput(e.target.value)}
-                          placeholder="https://script.google.com/macros/s/.../exec"
-                          className={`flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg border ${inputClass}`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            markMutated();
-                            setSheetWebhookUrl(sheetWebhookInput.trim());
-                            showToast(
-                              sheetWebhookInput.trim()
-                                ? 'Saved 2-Way Google Sheet Auto-Push URL!'
-                                : 'Cleared Google Sheet Webhook URL.'
-                            );
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold cursor-pointer"
-                        >
-                          Save Auto-Push URL
-                        </button>
-                      </div>
-                    </div>
-
-                    {sheetFetchNotice && (
-                      <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] leading-relaxed font-semibold">
-                        {sheetFetchNotice}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Option B: Paste or Upload File */}
-                  <div className={`p-3.5 rounded-xl border space-y-2.5 ${surfaceSub}`}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold">
-                        Option B: Paste Google Sheet Rows (Cmd+C → Cmd+V) or Upload File
-                      </span>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          value={templateMonthKey}
-                          onChange={(e) => setTemplateMonthKey(e.target.value)}
-                          className={`px-2.5 py-1 rounded-lg border font-bold ${inputClass}`}
-                        >
-                          {monthOptions.map((m) => (
-                            <option key={m.key} value={m.key}>
-                              {m.title}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          onClick={handleDownloadTemplateCSV}
-                          className={`px-2.5 py-1 rounded-lg border font-bold flex items-center gap-1 cursor-pointer ${surfaceBtn}`}
-                        >
-                          <DownloadIcon className="w-3.5 h-3.5" />
-                          Template CSV
-                        </button>
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          accept=".xlsx,.xls,.csv,.tsv,.txt"
-                          onChange={handleSheetFileUpload}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold cursor-pointer"
-                        >
-                          Upload .XLSX / .CSV
-                        </button>
-                      </div>
-                    </div>
-
-                    {workbookSheetsMap && Object.keys(workbookSheetsMap).length > 1 && (
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-blue-400">Select Workbook Tab:</span>
-                        <select
-                          value={selectedWorkbookTab}
-                          onChange={(e) => {
-                            const tab = e.target.value;
-                            setSelectedWorkbookTab(tab);
-                            setSheetRawText(workbookSheetsMap[tab] || '');
-                          }}
-                          className={`px-2.5 py-1 rounded-lg border font-bold ${inputClass}`}
-                        >
-                          {Object.keys(workbookSheetsMap).map((tab) => (
-                            <option key={tab} value={tab}>
-                              {tab}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-
-                    <textarea
-                      rows={5}
-                      value={sheetRawText}
-                      onChange={(e) => setSheetRawText(e.target.value)}
-                      placeholder={`Emp ID\tEmp Name\t14-Dec-2026\t15-Dec-2026\t16-Dec-2026\nRZP\tAgent Name\tMaker\tChecker\tWO`}
-                      className={`w-full p-3 rounded-xl border font-mono text-[11px] ${inputClass}`}
-                    />
-
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className={mutedText}>
-                        If your sheet only has day numbers (1–31), choose its Month:
-                      </span>
-                      <select
-                        value={sheetFallbackMonth}
-                        onChange={(e) => setSheetFallbackMonth(e.target.value)}
-                        className={`px-2.5 py-1 rounded-lg border font-bold ${inputClass}`}
-                      >
-                        <option value="">Auto-detect dates from header</option>
-                        {monthOptions.map((m) => (
-                          <option key={m.key} value={m.key}>
-                            {m.title}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-4 pt-1">
-                      <label className="flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={sheetAutoAdd}
-                          onChange={(e) => setSheetAutoAdd(e.target.checked)}
-                        />
-                        <span>Auto-add new members from sheet</span>
-                      </label>
-
-                      <label className="flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={sheetSyncRoles}
-                          onChange={(e) => setSheetSyncRoles(e.target.checked)}
-                        />
-                        <span>Sync Maker / Checker / Training roles</span>
-                      </label>
-
-                      <label className="flex items-center gap-1.5 cursor-pointer text-rose-400">
-                        <input
-                          type="checkbox"
-                          checked={sheetRemoveMissing}
-                          onChange={(e) => setSheetRemoveMissing(e.target.checked)}
-                        />
-                        <span>Remove members missing from sheet</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  {sheetPreview && (
-                    <div
-                      className={`p-3.5 rounded-xl border space-y-2.5 ${
-                        sheetPreview.error
-                          ? 'bg-rose-500/15 border-rose-500/40 text-rose-400'
-                          : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-400'
-                      }`}
-                    >
-                      {sheetPreview.error ? (
-                        <div className="font-bold">{sheetPreview.error}</div>
-                      ) : (
-                        <>
-                          <div className="font-extrabold">
-                            Ready to sync {sheetPreview.rows.length} member(s) across{' '}
-                            {sheetPreview.dateIsos.length} date(s) ({sheetPreview.dateIsos[0]} to{' '}
-                            {sheetPreview.dateIsos[sheetPreview.dateIsos.length - 1]}).
-                          </div>
-                          <div className="overflow-x-auto max-h-52 border rounded-lg border-emerald-500/30 bg-slate-950/60 text-slate-200">
-                            <table className="w-full text-[11px] text-left border-collapse">
-                              <thead>
-                                <tr className="border-b border-slate-700 bg-slate-900">
-                                  <th className="py-1.5 px-2">#</th>
-                                  <th className="py-1.5 px-2">Sheet Row</th>
-                                  <th className="py-1.5 px-2">Matched Roster Profile</th>
-                                  {sheetPreview.dateIsos.map((iso) => (
-                                    <th key={iso} className="py-1.5 px-1.5 text-center">
-                                      {iso.slice(5)}
-                                    </th>
-                                  ))}
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {sheetPreview.rows.map((r, rIdx) => {
-                                  const matchIdx = findMatchingAgentIndex(agents, r);
-                                  const matchedAg = matchIdx !== -1 ? agents[matchIdx] : null;
-                                  return (
-                                    <tr key={`${r.empName}-${rIdx}`} className="border-b border-slate-800">
-                                      <td className="py-1 px-2 text-slate-400 font-mono">{rIdx + 1}</td>
-                                      <td className="py-1 px-2 font-bold whitespace-nowrap">
-                                        {r.empName} {r.empId ? `(${r.empId})` : ''}
-                                      </td>
-                                      <td className="py-1 px-2 whitespace-nowrap">
-                                        {matchedAg ? (
-                                          <span className="text-emerald-400 font-semibold">
-                                            ✓ {matchedAg.empName}
-                                          </span>
-                                        ) : sheetAutoAdd ? (
-                                          <span className="text-blue-400 font-semibold">+ Add New</span>
-                                        ) : (
-                                          <span className="text-rose-400 font-semibold">
-                                            Not in team
-                                          </span>
-                                        )}
-                                      </td>
-                                      {sheetPreview.dateIsos.map((iso) => {
-                                        const c = r.updates[iso] || { code: '', role: '' };
-                                        return (
-                                          <td key={iso} className="py-1 px-1.5 text-center font-mono">
-                                            {formatCellExportLabel(c.code, c.role) || '·'}
-                                          </td>
-                                        );
-                                      })}
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowSheetModal(false)}
-                      className={`px-4 py-2 rounded-xl border font-bold cursor-pointer ${surfaceBtn}`}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!sheetPreview || Boolean(sheetPreview.error)}
-                      onClick={handleApplySheetToRoster}
-                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-extrabold cursor-pointer"
-                    >
-                      Apply Sheet to Roster
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ====================================================================
-                MODAL 5: SWAP ROSTER SHIFTS
+                MODAL 4: SWAP SHIFTS BETWEEN TWO TEAM MEMBERS
             ==================================================================== */}
             {showSwapModal && canEditRoster && (
               <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
                 <div className={`w-full max-w-md rounded-2xl border p-5 space-y-4 text-xs ${modalBoxClass}`}>
                   <div className="flex items-center justify-between">
-                    <h3 className={`text-base font-extrabold ${headingText}`}>Swap Roster Shifts</h3>
+                    <h3 className={`text-base font-extrabold ${headingText}`}>
+                      Swap Roster Shifts
+                    </h3>
                     <button
                       type="button"
                       onClick={() => setShowSwapModal(false)}
@@ -5581,13 +4208,12 @@
                       <input
                         type="date"
                         required
-                        min={isFutureEditor ? todayIso : undefined}
+                        min={isFullAdmin ? undefined : todayIso}
                         value={swapDateIso}
                         onChange={(e) => setSwapDateIso(e.target.value)}
                         className={`w-full px-3 py-2 rounded-lg border font-bold ${inputClass}`}
                       />
                     </div>
-
                     <div>
                       <label className={`block font-bold mb-1 ${subText}`}>Team Member A</label>
                       <select
@@ -5595,22 +4221,13 @@
                         onChange={(e) => setSwapAgentA(e.target.value)}
                         className={`w-full px-3 py-2 rounded-lg border font-bold ${inputClass}`}
                       >
-                        {agents.map((ag) => {
-                          const agKey = getAgentKey(ag);
-                          return (
-                            <option key={agKey} value={agKey}>
-                              {ag.empName} (
-                              {formatCellExportLabel(
-                                getCell(agKey, swapDateIso).code,
-                                getCell(agKey, swapDateIso).role
-                              ) || 'Blank'}
-                              )
-                            </option>
-                          );
-                        })}
+                        {visibleAgents.map((ag) => (
+                          <option key={getAgentKey(ag)} value={getAgentKey(ag)}>
+                            {ag.empName} ({formatCellExportLabel(getCell(getAgentKey(ag), swapDateIso).code, getCell(getAgentKey(ag), swapDateIso).role) || 'Blank'})
+                          </option>
+                        ))}
                       </select>
                     </div>
-
                     <div>
                       <label className={`block font-bold mb-1 ${subText}`}>Team Member B</label>
                       <select
@@ -5618,22 +4235,13 @@
                         onChange={(e) => setSwapAgentB(e.target.value)}
                         className={`w-full px-3 py-2 rounded-lg border font-bold ${inputClass}`}
                       >
-                        {agents.map((ag) => {
-                          const agKey = getAgentKey(ag);
-                          return (
-                            <option key={agKey} value={agKey}>
-                              {ag.empName} (
-                              {formatCellExportLabel(
-                                getCell(agKey, swapDateIso).code,
-                                getCell(agKey, swapDateIso).role
-                              ) || 'Blank'}
-                              )
-                            </option>
-                          );
-                        })}
+                        {visibleAgents.map((ag) => (
+                          <option key={getAgentKey(ag)} value={getAgentKey(ag)}>
+                            {ag.empName} ({formatCellExportLabel(getCell(getAgentKey(ag), swapDateIso).code, getCell(getAgentKey(ag), swapDateIso).role) || 'Blank'})
+                          </option>
+                        ))}
                       </select>
                     </div>
-
                     <div className="flex items-center justify-end gap-2 pt-1">
                       <button
                         type="button"
@@ -5644,7 +4252,7 @@
                       </button>
                       <button
                         type="submit"
-                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black cursor-pointer"
                       >
                         Confirm Swap
                       </button>
@@ -5655,20 +4263,15 @@
             )}
 
             {/* ====================================================================
-                MODAL 6: CHANGE LINK & APP BRAND LOGO
+                MODAL 5: CUSTOMIZE LINK & APP BRAND LOGO
             ==================================================================== */}
             {showLogoModal && isFullAdmin && (
               <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
                 <div className={`w-full max-w-md rounded-2xl border p-5 space-y-4 text-xs ${modalBoxClass}`}>
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className={`text-base font-extrabold ${headingText}`}>
-                        Change Link &amp; App Brand Logo
-                      </h3>
-                      <p className={mutedText}>
-                        Updates your browser tab favicon, bookmarks &amp; header logo live
-                      </p>
-                    </div>
+                    <h3 className={`text-base font-extrabold ${headingText}`}>
+                      Customize Link &amp; App Brand Logo
+                    </h3>
                     <button
                       type="button"
                       onClick={() => setShowLogoModal(false)}
@@ -5678,15 +4281,15 @@
                     </button>
                   </div>
 
-                  <form onSubmit={handleSaveBrandLogo} className="space-y-3.5">
-                    <div className={`p-3.5 rounded-xl border flex items-center gap-3 ${surfaceSub}`}>
+                  <form onSubmit={handleSaveBrandLogo} className="space-y-3">
+                    <div className="flex items-center gap-3">
                       <div
                         style={
                           logoImageUrlDraft.trim()
                             ? undefined
                             : { backgroundColor: logoColorDraft || '#1e222a' }
                         }
-                        className="w-12 h-12 rounded-2xl flex items-center justify-center text-white font-black text-lg shadow-md overflow-hidden shrink-0 border border-white/20"
+                        className="w-14 h-14 rounded-2xl flex items-center justify-center text-white font-black text-lg overflow-hidden border border-slate-700 shrink-0"
                       >
                         {logoImageUrlDraft.trim() ? (
                           <img
@@ -5695,70 +4298,37 @@
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <span>{(logoTextDraft || 'V').slice(0, 3).toUpperCase()}</span>
+                          <span>{(logoTextDraft || 'V').slice(0, 3)}</span>
                         )}
                       </div>
-                      <div>
-                        <div className={`font-extrabold ${headingText}`}>
-                          Live Tab &amp; Header Preview
-                        </div>
-                        <div className={mutedText}>goutomdas-blip.github.io/vcip-roster/</div>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className={`block font-bold mb-1.5 ${subText}`}>
-                        Quick Theme Presets
-                      </label>
-                      <div className="grid grid-cols-4 gap-2">
+                      <div className="space-y-1.5">
                         <button
                           type="button"
-                          onClick={() => {
-                            setLogoTextDraft('V');
-                            setLogoColorDraft('#1e222a');
-                            setLogoImageUrlDraft(buildVcipEmblemDataUrl());
-                          }}
-                          className={`p-2 rounded-xl border text-center font-bold cursor-pointer ${surfaceBtn}`}
+                          onClick={() => setLogoImageUrlDraft(buildVcipEmblemDataUrl())}
+                          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold cursor-pointer block"
                         >
-                          <img
-                            src={buildVcipEmblemDataUrl()}
-                            alt="V-CIP Emblem"
-                            className="w-6 h-6 mx-auto mb-1 rounded-lg object-cover"
-                          />
-                          <span className="text-[10px] block truncate">V-CIP Emblem</span>
+                          Use V-CIP Emblem Preset
                         </button>
-                        {[
-                          { label: 'V-CIP Blue', text: 'V', color: '#2563eb' },
-                          { label: 'Indigo Ops', text: 'VC', color: '#4f46e5' },
-                          { label: 'Emerald Live', text: 'RZP', color: '#059669' }
-                        ].map((p) => (
-                          <button
-                            key={p.label}
-                            type="button"
-                            onClick={() => {
-                              setLogoTextDraft(p.text);
-                              setLogoColorDraft(p.color);
-                              setLogoImageUrlDraft('');
-                            }}
-                            className={`p-2 rounded-xl border text-center font-bold cursor-pointer ${surfaceBtn}`}
-                          >
-                            <span
-                              style={{ backgroundColor: p.color }}
-                              className="w-6 h-6 mx-auto mb-1 rounded-lg flex items-center justify-center text-white text-[10px] font-black"
-                            >
-                              {p.text}
-                            </span>
-                            <span className="text-[10px] block truncate">{p.label}</span>
-                          </button>
-                        ))}
+                        <button
+                          type="button"
+                          onClick={() => logoFileInputRef.current?.click()}
+                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold cursor-pointer block"
+                        >
+                          Upload Custom Logo Image
+                        </button>
+                        <input
+                          ref={logoFileInputRef}
+                          type="file"
+                          accept="image/*"
+                          onChange={handleLogoFileUpload}
+                          className="hidden"
+                        />
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className={`block font-bold mb-1 ${subText}`}>
-                          Badge Letters (1–3)
-                        </label>
+                        <label className={`block font-bold mb-1 ${subText}`}>Badge Letters</label>
                         <input
                           type="text"
                           maxLength={3}
@@ -5767,54 +4337,27 @@
                             setLogoTextDraft(e.target.value.toUpperCase());
                             setLogoImageUrlDraft('');
                           }}
-                          placeholder="e.g. V or VC"
-                          className={`w-full px-3 py-2 rounded-lg border font-extrabold uppercase ${inputClass}`}
+                          className={`w-full px-3 py-1.5 rounded-lg border font-black uppercase ${inputClass}`}
                         />
                       </div>
                       <div>
                         <label className={`block font-bold mb-1 ${subText}`}>Badge Color</label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="color"
-                            value={logoColorDraft}
-                            onChange={(e) => {
-                              setLogoColorDraft(e.target.value);
-                              setLogoImageUrlDraft('');
-                            }}
-                            className="w-10 h-9 rounded-lg border border-slate-600 cursor-pointer bg-transparent"
-                          />
-                          <input
-                            type="text"
-                            value={logoColorDraft}
-                            onChange={(e) => setLogoColorDraft(e.target.value)}
-                            className={`flex-1 px-2.5 py-2 rounded-lg border font-mono ${inputClass}`}
-                          />
-                        </div>
+                        <input
+                          type="color"
+                          value={logoColorDraft}
+                          onChange={(e) => {
+                            setLogoColorDraft(e.target.value);
+                            setLogoImageUrlDraft('');
+                          }}
+                          className="w-full h-8 rounded-lg cursor-pointer"
+                        />
                       </div>
                     </div>
 
-                    <div className={`p-3 rounded-xl border space-y-2 ${surfaceSub}`}>
-                      <div className="flex items-center justify-between">
-                        <span className={`font-bold ${subText}`}>
-                          Or Upload / Paste Custom Logo Image
-                        </span>
-                        <div>
-                          <input
-                            ref={logoFileInputRef}
-                            type="file"
-                            accept="image/*"
-                            onChange={handleLogoFileUpload}
-                            className="hidden"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => logoFileInputRef.current?.click()}
-                            className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold cursor-pointer"
-                          >
-                            Upload Logo Image
-                          </button>
-                        </div>
-                      </div>
+                    <div>
+                      <label className={`block font-bold mb-1 ${subText}`}>
+                        Or Paste Image / Data URL
+                      </label>
                       <input
                         type="text"
                         value={logoImageUrlDraft}
@@ -5845,20 +4388,195 @@
             )}
 
             {/* ====================================================================
-                MODAL 7: REQUEST COMING WEEK OFF / LEAVE
+                MODAL 6: GOOGLE SHEET 2-WAY LINK, AUTO-SYNC & CSV/EXCEL IMPORT
+            ==================================================================== */}
+            {showSheetModal && canEditRoster && (
+              <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+                <div className={`w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl border p-5 space-y-4 text-xs ${modalBoxClass}`}>
+                  <div className="flex items-center justify-between">
+                    <h3 className={`text-base font-extrabold ${headingText}`}>
+                      Google Sheet Link &amp; 2-Way Automatic Sync
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowSheetModal(false)}
+                      className="p-1 rounded-lg hover:bg-slate-500/20 cursor-pointer"
+                    >
+                      <CloseIcon className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Option A: Direct Google Sheet Link & 15s Auto-Pull */}
+                  <div className={`p-4 rounded-xl border space-y-3 ${surfaceSub}`}>
+                    <div className={`font-extrabold ${headingText}`}>
+                      1. Automatic Pull From Google Sheet (Every 15 Seconds)
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="url"
+                        value={sheetUrlInput}
+                        onChange={(e) => setSheetUrlInput(e.target.value)}
+                        placeholder="https://docs.google.com/spreadsheets/d/..."
+                        className={`flex-1 min-w-[240px] px-3 py-2 rounded-lg border ${inputClass}`}
+                      />
+                      <button
+                        type="button"
+                        disabled={sheetFetchingUrl}
+                        onClick={() =>
+                          handleLinkAndSyncGoogleSheet(sheetUrlInput, {
+                            saveLink: true,
+                            closeModal: true,
+                            silent: false
+                          })
+                        }
+                        className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold cursor-pointer"
+                      >
+                        {sheetFetchingUrl ? 'Syncing...' : 'Save Link & Sync Now'}
+                      </button>
+                    </div>
+
+                    <label className="flex items-center gap-2 font-bold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={linkedSheetAutoSync}
+                        onChange={(e) => {
+                          markMutated();
+                          setLinkedSheetAutoSync(e.target.checked);
+                        }}
+                      />
+                      <span>
+                        Auto-sync automatically every 15 seconds &amp; whenever I switch back to
+                        this tab
+                      </span>
+                    </label>
+
+                    {sheetFetchNotice && (
+                      <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 font-bold">
+                        {sheetFetchNotice}
+                      </div>
+                    )}
+
+                    {/* Optional 2-Way Auto-Push Back to Google Sheet */}
+                    <div className={`p-3 rounded-lg border space-y-2 ${cardBg}`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className={`font-extrabold ${headingText}`}>
+                          2. Optional: Auto-Push Dashboard Changes Back to Google Sheet (2-Way Sync)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const scriptCode = `function doPost(e) {\n  var payload = JSON.parse(e.postData.contents);\n  var ss = SpreadsheetApp.getActiveSpreadsheet();\n  var sheet = ss.getSheetByName('Roster') || ss.getSheets()[0];\n  var data = sheet.getDataRange().getValues();\n  var tz = Session.getScriptTimeZone();\n  var dateColMap = {};\n  for (var hRow = 0; hRow < Math.min(5, data.length); hRow++) {\n    for (var c = 0; c < data[hRow].length; c++) {\n      var h = data[hRow][c];\n      if (h instanceof Date) {\n        dateColMap[Utilities.formatDate(h, tz, 'yyyy-MM-dd')] = c;\n      } else {\n        var s = String(h).trim();\n        var m = s.match(/^(\\d{1,2})[-\\s/]([A-Za-z]{3})[-\\s/](\\d{2,4})$/);\n        if (m) {\n          var months = {jan:'01',feb:'02',mar:'03',apr:'04',may:'05',jun:'06',jul:'07',aug:'08',sep:'09',oct:'10',nov:'11',dec:'12'};\n          var mo = months[m[2].toLowerCase()];\n          var yr = m[3].length === 2 ? '20' + m[3] : m[3];\n          if (mo) dateColMap[yr + '-' + mo + '-' + ('0' + m[1]).slice(-2)] = c;\n        } else {\n          dateColMap[s] = c;\n        }\n      }\n    }\n  }\n  payload.rows.forEach(function(row) {\n    for (var r = 1; r < data.length; r++) {\n      var rowText = (String(data[r][0]) + ' ' + String(data[r][1]) + ' ' + String(data[r][2])).toLowerCase();\n      var idMatch = row.empId && row.empId !== 'RZP' && rowText.indexOf(row.empId.toLowerCase()) !== -1;\n      var nameMatch = row.empName && rowText.indexOf(row.empName.toLowerCase()) !== -1;\n      if (idMatch || nameMatch) {\n        Object.keys(row.cells).forEach(function(iso) {\n          if (dateColMap[iso] !== undefined) {\n            sheet.getRange(r + 1, dateColMap[iso] + 1).setValue(row.cells[iso]);\n          }\n        });\n      }\n    }\n  });\n  return ContentService.createTextOutput('OK');\n}`;
+                            if (copyTextToClipboard(scriptCode)) {
+                              showToast('Copied Google Apps Script! Paste in Extensions → Apps Script.');
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+                        >
+                          Copy Apps Script Code
+                        </button>
+                      </div>
+                      <p className={mutedText}>
+                        To make edits in this dashboard automatically write back into your Google
+                        Sheet cells: open your Sheet → <strong>Extensions → Apps Script</strong> →
+                        paste the copied script → <strong>Deploy → Web app (Anyone)</strong> →
+                        paste the Web App URL below:
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="url"
+                          value={sheetWebhookInput}
+                          onChange={(e) => setSheetWebhookInput(e.target.value)}
+                          placeholder="https://script.google.com/macros/s/.../exec"
+                          className={`flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border ${inputClass}`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markMutated();
+                            setSheetWebhookUrl(sheetWebhookInput.trim());
+                            showToast(
+                              sheetWebhookInput.trim()
+                                ? 'Saved 2-Way Auto-Push Web App URL!'
+                                : 'Cleared Auto-Push Web App URL.'
+                            );
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold cursor-pointer"
+                        >
+                          Save Auto-Push URL
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Option B: Manual Paste or Upload CSV / Excel */}
+                  <div className={`p-4 rounded-xl border space-y-3 ${surfaceSub}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className={`font-extrabold ${headingText}`}>
+                        3. Or Paste / Upload Sheet (.xlsx / .csv)
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleDownloadTemplateCSV}
+                          className={`px-3 py-1 rounded-lg border font-bold cursor-pointer ${surfaceBtn}`}
+                        >
+                          Download Template CSV
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="px-3 py-1 rounded-lg bg-blue-600 text-white font-bold cursor-pointer"
+                        >
+                          Upload .xlsx / .csv
+                        </button>
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept=".csv,.tsv,.txt,.xlsx,.xls"
+                          onChange={handleSheetFileUpload}
+                          className="hidden"
+                        />
+                      </div>
+                    </div>
+
+                    <textarea
+                      rows={5}
+                      value={sheetRawText}
+                      onChange={(e) => setSheetRawText(e.target.value)}
+                      placeholder="Paste copied Google Sheet cells here (Emp ID, Name, and Date columns)..."
+                      className={`w-full p-2.5 rounded-lg border font-mono text-[11px] ${inputClass}`}
+                    />
+
+                    {sheetPreview && !sheetPreview.error && (
+                      <div className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold">
+                        <span>
+                          Ready to import {sheetPreview.rows.length} member(s) across{' '}
+                          {sheetPreview.dateIsos.length} date(s)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleApplySheetToRoster}
+                          className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold cursor-pointer"
+                        >
+                          Apply Pasted Data
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ====================================================================
+                MODAL 7: SUBMIT COMING WEEK-OFF / LEAVE REQUEST
             ==================================================================== */}
             {showRequestModal && (
               <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
                 <div className={`w-full max-w-md rounded-2xl border p-5 space-y-4 text-xs ${modalBoxClass}`}>
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className={`text-base font-extrabold ${headingText}`}>
-                        Request Coming Week Off / Leave
-                      </h3>
-                      <p className={mutedText}>
-                        Submitted requests appear in the Requests tab for Admin approval
-                      </p>
-                    </div>
+                    <h3 className={`text-base font-extrabold ${headingText}`}>
+                      Request Coming Week Off / Leave
+                    </h3>
                     <button
                       type="button"
                       onClick={() => setShowRequestModal(false)}
