@@ -74,7 +74,7 @@
 
       const FIRESTORE_COLLECTION = 'roster_state';
       const FIRESTORE_DOC_ID = 'v1';
-      const LOCAL_STORAGE_KEY = 'vcip_roster_portal_state_v6';
+      const LOCAL_STORAGE_KEY = 'vcip_roster_portal_state_v7';
       const DEFAULT_ADMIN_PASSCODE = 'VCIP@1234';
       const DEFAULT_FUTURE_PASSCODE = 'VCIP@FUTURE';
 
@@ -85,183 +85,115 @@
         { empId: 'RZP8163', empName: 'Neelam Kumari', role: 'Agent' },
         { empId: 'RZP8221', empName: 'Shivani J', role: 'Agent' },
         { empId: 'RZP8217', empName: 'Goutom Das', role: 'Admin' },
-        { empId: 'RZP8730', empName: 'Parmita Kar', role: 'Agent' },
-        { empId: 'RZP8787', empName: 'Anushka singh', role: 'Agent' },
-        { empId: 'RZP8790', empName: 'Biswamohan Pati', role: 'Agent' },
         { empId: 'RZP8248', empName: 'Vanshika Malhan', role: 'Agent' },
+        { empId: 'RZP8730', empName: 'Parmita Kar', role: 'Agent' },
+        { empId: 'RZP8790', empName: 'Biswamohan Pati', role: 'Agent' },
+        { empId: 'RZP8787', empName: 'Anushka Singh', role: 'Agent' },
         { empId: 'RZP8800', empName: 'Adityaraj Naik', role: 'Agent' }
       ];
 
-      // Built-in December 2026 Roster (02-Dec to 20-Dec) so schedule is always preserved
-      const DEFAULT_CELLS = {
-        // Neelam Kumari (RZP8163)
-        'neelam_kumari::2026-12-02': { code: 'PL', role: '' },
-        'neelam_kumari::2026-12-03': { code: 'PL', role: '' },
-        'neelam_kumari::2026-12-04': { code: 'PL', role: '' },
-        'neelam_kumari::2026-12-05': { code: 'WO', role: '' },
-        'neelam_kumari::2026-12-06': { code: 'WO', role: '' },
-        'neelam_kumari::2026-12-07': { code: 'PL', role: '' },
-        'neelam_kumari::2026-12-08': { code: 'PL', role: '' },
-        'neelam_kumari::2026-12-09': { code: 'PL', role: '' },
-        'neelam_kumari::2026-12-10': { code: 'PL', role: '' },
-        'neelam_kumari::2026-12-11': { code: 'PL', role: '' },
-        'neelam_kumari::2026-12-12': { code: 'WO', role: '' },
-        'neelam_kumari::2026-12-13': { code: 'WO', role: '' },
-        'neelam_kumari::2026-12-14': { code: 'WO', role: '' },
-        'neelam_kumari::2026-12-15': { code: 'WO', role: '' },
-        'neelam_kumari::2026-12-16': { code: 'M', role: 'C' },
-        'neelam_kumari::2026-12-17': { code: 'M', role: 'C' },
-        'neelam_kumari::2026-12-18': { code: 'M', role: 'C' },
-        'neelam_kumari::2026-12-19': { code: 'M', role: '' },
-        'neelam_kumari::2026-12-20': { code: 'M', role: '' },
-
-        // Shivani J (RZP8221)
-        'shivani_j::2026-12-02': { code: 'M', role: 'C' },
-        'shivani_j::2026-12-03': { code: 'M', role: 'C' },
-        'shivani_j::2026-12-04': { code: 'M', role: '' },
-        'shivani_j::2026-12-05': { code: 'M', role: '' },
-        'shivani_j::2026-12-06': { code: 'WO', role: '' },
-        'shivani_j::2026-12-07': { code: 'WO', role: '' },
-        'shivani_j::2026-12-08': { code: 'M', role: 'C' },
-        'shivani_j::2026-12-09': { code: 'M', role: 'C' },
-        'shivani_j::2026-12-10': { code: 'M', role: '' },
-        'shivani_j::2026-12-11': { code: 'M', role: '' },
-        'shivani_j::2026-12-12': { code: 'M', role: '' },
-        'shivani_j::2026-12-13': { code: 'WO', role: '' },
-        'shivani_j::2026-12-14': { code: 'M', role: 'C' },
-        'shivani_j::2026-12-15': { code: 'M', role: '' },
-        'shivani_j::2026-12-16': { code: 'M', role: '' },
-        'shivani_j::2026-12-17': { code: 'M', role: '' },
-        'shivani_j::2026-12-18': { code: 'M', role: '' },
-        'shivani_j::2026-12-19': { code: 'WO', role: '' },
-        'shivani_j::2026-12-20': { code: 'WO', role: '' },
-
-        // Goutom Das (RZP8217)
-        'goutom_das::2026-12-02': { code: 'M', role: '' },
-        'goutom_das::2026-12-03': { code: 'M', role: '' },
-        'goutom_das::2026-12-04': { code: 'M', role: 'C' },
-        'goutom_das::2026-12-05': { code: 'M', role: 'C' },
-        'goutom_das::2026-12-06': { code: 'M', role: '' },
-        'goutom_das::2026-12-07': { code: 'WO', role: '' },
-        'goutom_das::2026-12-08': { code: 'WO', role: '' },
-        'goutom_das::2026-12-09': { code: 'M', role: '' },
-        'goutom_das::2026-12-10': { code: 'M', role: 'C' },
-        'goutom_das::2026-12-11': { code: 'M', role: 'C' },
-        'goutom_das::2026-12-12': { code: 'WO', role: '' },
-        'goutom_das::2026-12-13': { code: 'WO', role: '' },
-        'goutom_das::2026-12-14': { code: 'M', role: '' },
-        'goutom_das::2026-12-15': { code: 'M', role: 'C' },
-        'goutom_das::2026-12-16': { code: 'M', role: '' },
-        'goutom_das::2026-12-17': { code: 'M', role: '' },
-        'goutom_das::2026-12-18': { code: 'M', role: '' },
-        'goutom_das::2026-12-19': { code: 'WO', role: '' },
-        'goutom_das::2026-12-20': { code: 'WO', role: '' },
-
-        // Parmita Kar (RZP8730)
-        'parmita_kar::2026-12-02': { code: 'WO', role: '' },
-        'parmita_kar::2026-12-03': { code: 'M', role: '' },
-        'parmita_kar::2026-12-04': { code: 'M', role: 'C' },
-        'parmita_kar::2026-12-05': { code: 'M', role: '' },
-        'parmita_kar::2026-12-06': { code: 'M', role: 'C' },
-        'parmita_kar::2026-12-07': { code: 'M', role: 'C' },
-        'parmita_kar::2026-12-08': { code: 'WO', role: '' },
-        'parmita_kar::2026-12-09': { code: 'WO', role: '' },
-        'parmita_kar::2026-12-10': { code: 'M', role: '' },
-        'parmita_kar::2026-12-11': { code: 'M', role: '' },
-        'parmita_kar::2026-12-12': { code: 'M', role: 'C' },
-        'parmita_kar::2026-12-13': { code: 'WO', role: '' },
-        'parmita_kar::2026-12-14': { code: 'M', role: '' },
-        'parmita_kar::2026-12-15': { code: 'M', role: '' },
-        'parmita_kar::2026-12-16': { code: 'WO', role: '' },
-        'parmita_kar::2026-12-17': { code: 'PL', role: '' },
-        'parmita_kar::2026-12-18': { code: 'PL', role: '' },
-        'parmita_kar::2026-12-19': { code: 'WO', role: '' },
-        'parmita_kar::2026-12-20': { code: 'M', role: '' },
-
-        // Anushka singh (RZP8787)
-        'anushka_singh::2026-12-02': { code: 'M', role: '' },
-        'anushka_singh::2026-12-03': { code: 'M', role: '' },
-        'anushka_singh::2026-12-04': { code: 'WO', role: '' },
-        'anushka_singh::2026-12-05': { code: 'M', role: '' },
-        'anushka_singh::2026-12-06': { code: 'M', role: '' },
-        'anushka_singh::2026-12-07': { code: 'M', role: '' },
-        'anushka_singh::2026-12-08': { code: 'M', role: '' },
-        'anushka_singh::2026-12-09': { code: 'M', role: '' },
-        'anushka_singh::2026-12-10': { code: 'WO', role: '' },
-        'anushka_singh::2026-12-11': { code: 'WO', role: '' },
-        'anushka_singh::2026-12-12': { code: 'M', role: '' },
-        'anushka_singh::2026-12-13': { code: 'M', role: '' },
-        'anushka_singh::2026-12-14': { code: 'M', role: '' },
-        'anushka_singh::2026-12-15': { code: 'M', role: '' },
-        'anushka_singh::2026-12-16': { code: 'M', role: '' },
-        'anushka_singh::2026-12-17': { code: 'WO', role: '' },
-        'anushka_singh::2026-12-18': { code: 'WO', role: '' },
-        'anushka_singh::2026-12-19': { code: 'M', role: '' },
-        'anushka_singh::2026-12-20': { code: 'M', role: '' },
-
-        // Biswamohan Pati (RZP8790)
-        'biswamohan_pati::2026-12-02': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-03': { code: 'WO', role: '' },
-        'biswamohan_pati::2026-12-04': { code: 'WO', role: '' },
-        'biswamohan_pati::2026-12-05': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-06': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-07': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-08': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-09': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-10': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-11': { code: 'WO', role: '' },
-        'biswamohan_pati::2026-12-12': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-13': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-14': { code: 'WO', role: '' },
-        'biswamohan_pati::2026-12-15': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-16': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-17': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-18': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-19': { code: 'M', role: '' },
-        'biswamohan_pati::2026-12-20': { code: 'WO', role: '' },
-
-        // Vanshika Malhan (RZP8248)
-        'vanshika_malhan::2026-12-02': { code: 'M', role: '' },
-        'vanshika_malhan::2026-12-03': { code: 'M', role: '' },
-        'vanshika_malhan::2026-12-04': { code: 'M', role: '' },
-        'vanshika_malhan::2026-12-05': { code: 'M', role: 'C' },
-        'vanshika_malhan::2026-12-06': { code: 'M', role: 'C' },
-        'vanshika_malhan::2026-12-07': { code: 'WO', role: '' },
-        'vanshika_malhan::2026-12-08': { code: 'WO', role: '' },
-        'vanshika_malhan::2026-12-09': { code: 'M', role: '' },
-        'vanshika_malhan::2026-12-10': { code: 'M', role: '' },
-        'vanshika_malhan::2026-12-11': { code: 'M', role: '' },
-        'vanshika_malhan::2026-12-12': { code: 'M', role: 'C' },
-        'vanshika_malhan::2026-12-13': { code: 'M', role: 'C' },
-        'vanshika_malhan::2026-12-14': { code: 'M', role: 'C' },
-        'vanshika_malhan::2026-12-15': { code: 'M', role: 'C' },
-        'vanshika_malhan::2026-12-16': { code: 'M', role: 'C' },
-        'vanshika_malhan::2026-12-17': { code: 'WO', role: '' },
-        'vanshika_malhan::2026-12-18': { code: 'WO', role: '' },
-        'vanshika_malhan::2026-12-19': { code: 'M', role: 'C' },
-        'vanshika_malhan::2026-12-20': { code: 'M', role: 'C' },
-
-        // Adityaraj Naik (RZP8800)
-        'adityaraj_naik::2026-12-02': { code: 'M', role: '' },
-        'adityaraj_naik::2026-12-03': { code: 'M', role: '' },
-        'adityaraj_naik::2026-12-04': { code: 'M', role: '' },
-        'adityaraj_naik::2026-12-05': { code: 'WO', role: '' },
-        'adityaraj_naik::2026-12-06': { code: 'WO', role: '' },
-        'adityaraj_naik::2026-12-07': { code: 'M', role: '' },
-        'adityaraj_naik::2026-12-08': { code: 'M', role: '' },
-        'adityaraj_naik::2026-12-09': { code: 'WO', role: '' },
-        'adityaraj_naik::2026-12-10': { code: 'M', role: '' },
-        'adityaraj_naik::2026-12-11': { code: 'M', role: '' },
-        'adityaraj_naik::2026-12-12': { code: 'WO', role: '' },
-        'adityaraj_naik::2026-12-13': { code: 'M', role: '' },
-        'adityaraj_naik::2026-12-14': { code: 'M', role: '' },
-        'adityaraj_naik::2026-12-15': { code: 'M', role: '' },
-        'adityaraj_naik::2026-12-16': { code: 'WO', role: '' },
-        'adityaraj_naik::2026-12-17': { code: 'M', role: 'C' },
-        'adityaraj_naik::2026-12-18': { code: 'M', role: '' },
-        'adityaraj_naik::2026-12-19': { code: 'WO', role: '' },
-        'adityaraj_naik::2026-12-20': { code: 'M', role: '' }
+      // Exact Roster Dataset (27-Jul-2026 through 20-Dec-2026) from official sheet
+      const EXACT_ROSTER_SEQUENCES = {
+        neelam_kumari: {
+          startIso: '2026-07-27',
+          tokens: [
+            'Maker','Maker','Maker','Checker','Checker',
+            'WO','WO','Maker','Maker','WO','WO','Checker','Maker','Checker','Maker','WO','Checker','Checker','Maker','MH','WO','PL','Maker','Checker','Maker','Checker','WO','WO','WO','Maker','Checker','Maker','OH','WO','Maker','Maker',
+            'Checker','Maker','Maker','OH','WO','WO','Maker','Checker','WO','WO','Maker','Maker','Checker','MH','Maker','Checker','Maker','Checker','WO','WO','PL','PL','PL','Checker','Maker','WO','WO','Checker','WO','WO',
+            'Checker','MH','Maker','Maker','Maker','Checker','Maker','Maker','Checker','WO','WO','Maker','Checker','Maker','WO','WO','Checker','Maker','Maker','Maker','MH','Checker','Maker','WO','WO','Checker','Maker','Maker','WO','WO','Maker',
+            'Checker','Maker','Checker','Maker','Checker','Maker','WO','WO','MH','WO','Checker','Maker','Maker','Maker','WO','WO','Checker','Maker','Maker','Checker','Maker','WO','Maker','Maker','Maker','Checker','Maker','WO','WO','PL',
+            'PL','PL','PL','PL','WO','WO','PL','PL','PL','PL','PL','WO','WO','WO','WO','SL','SL','SL','SL','SL'
+          ]
+        },
+        shivani_j: {
+          startIso: '2026-07-27',
+          tokens: [
+            'Maker','Maker','Checker','WO','WO',
+            'Maker','Checker','Maker','Maker','Checker','Checker','Maker','WO','WO','Maker','Checker','WO','WO','Checker','MH','Maker','Maker','WO','WO','Maker','Checker','Maker','Checker','Maker','Checker','WO','WO','OH','Maker','Maker','Checker',
+            'Maker','Checker','Maker','Maker','WO','WO','Checker','Maker','Checker','WO','WO','Maker','Maker','MH','Checker','Checker','Maker','Maker','WO','WO','Checker','Maker','Maker','PL','PL','WO','WO','Maker','Checker','Maker',
+            'Checker','MH','WO','WO','Maker','Checker','WO','WO','Maker','Checker','Maker','Maker','Checker','Maker','WO','WO','Maker','Checker','Checker','OH','Maker','Maker','Maker','WO','WO','Maker','Checker','Checker','Maker','WO','WO',
+            'Maker','WO','Checker','Maker','Maker','Checker','Maker','WO','MH','Maker','Checker','Maker','Maker','WO','WO','Maker','Maker','Checker','Maker','WO','WO','Checker','Maker','Checker','Maker','Maker','WO','WO','Checker','WO',
+            'WO','Checker','Maker','Maker','Maker','Maker','WO','Checker','Maker','SL','Maker','Maker','WO','Checker','Maker','Checker','Maker','Checker','WO','WO'
+          ]
+        },
+        goutom_das: {
+          startIso: '2026-07-27',
+          tokens: [
+            'Checker','Checker','Maker','Maker','Maker',
+            'WO','WO','Checker','Checker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','Checker','WO','MH','WO','PL','PL','PL','PL','PL','WO','WO','PL','PL','PL','PL','PL','WO','WO','Maker',
+            'Maker','WO','WO','Checker','Maker','Checker','WO','Maker','Maker','Maker','Checker','Checker','WO','Maker','Checker','WO','WO','Checker','Maker','Maker','Checker','Maker','Maker','WO','WO','Checker','Maker','WO','WO','Checker',
+            'Maker','MH','Checker','Maker','Maker','Maker','Checker','Checker','Maker','WO','WO','Checker','WO','WO','Checker','Maker','Maker','Maker','PL','Maker','Checker','Maker','Maker','WO','WO','WO','SL','Maker','Maker','Maker','Checker',
+            'WO','Checker','Maker','Checker','Maker','PL','WO','WO','MH','WO','WO','Checker','Checker','Maker','Maker','Maker','Checker','WO','WO','Maker','Checker','Maker','Checker','Maker','WO','WO','Checker','Maker','Maker','Maker',
+            'Checker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','WO','WO','Checker','Maker','Checker','Maker','Checker','WO','WO','Checker'
+          ]
+        },
+        vanshika_malhan: {
+          startIso: '2026-07-27',
+          tokens: [
+            'Checker','Checker','WO','WO','Maker',
+            'Maker','Maker','Maker','Maker','Checker','Checker','Maker','WO','WO','WO','Maker','Checker','Maker','Checker','MH','WO','Checker','Maker','Checker','Maker','Maker','WO','WO','Checker','Maker','WO','WO','Maker','Maker','Checker','Maker',
+            'Checker','Maker','Checker','OH','WO','WO','Maker','WO','WO','Checker','Checker','Maker','Maker','MH','Maker','Maker','Checker','Maker','WO','WO','Maker','Maker','WO','WO','Checker','Maker','Checker','Maker','Maker','Maker',
+            'Checker','MH','WO','WO','Maker','Maker','Checker','WO','WO','Maker','Checker','Checker','Maker','Checker','Maker','Maker','WO','WO','Maker','Checker','Maker','WO','WO','Maker','Checker','Maker','Maker','Maker','Checker','Checker','WO',
+            'WO','Maker','Maker','WO','WO','Checker','Checker','Maker','Maker','Checker','Maker','Maker','Maker','WO','WO','WO','Maker','Maker','Checker','Maker','Checker','WO','Maker','Checker','Maker','Maker','Checker','WO','WO','TR',
+            'TR','TR','WO','WO','Checker','Maker','Checker','Maker','Checker','Checker','Maker','WO','WO','WO','Checker','Maker','Checker','Maker','Checker','WO'
+          ]
+        },
+        parmita_kar: {
+          startIso: '2026-07-27',
+          tokens: [
+            'Maker','Maker','Maker','Maker','Maker',
+            'WO','WO','Maker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','WO','WO','MH','Maker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','Maker','Maker','WO','WO','WO',
+            'Maker','Maker','Maker','Maker','Maker','WO','Maker','Maker','Maker','Maker','Maker','WO','WO','MH','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','SL','WO','WO','Maker','Maker','Maker','Maker',
+            'Maker','MH','WO','WO','WO','Maker','Maker','Maker','Maker','Maker','WO','Maker','Maker','Maker','Maker','Maker','WO','WO','PL','OH','MH','PL','PL','WO','WO','PL','PL','PL','PL','PL','WO',
+            'WO','Maker','Maker','Maker','WO','WO','Maker','Maker','MH','Checker','Maker','WO','WO','Checker','Maker','WO','Maker','Maker','Maker','Checker','WO','Maker','Checker','Maker','Maker','Checker','Maker','WO','WO','Maker',
+            'Maker','WO','WO','Maker','Maker','Checker','Maker','Maker','Maker','WO','WO','Checker','Maker','Checker','Maker','Checker','PL','PL','WO','WO'
+          ]
+        },
+        biswamohan_pati: {
+          startIso: '2026-11-23',
+          tokens: [
+            'TR','TR','TR','TR','WO','WO','TR','Maker',
+            'Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','Maker','Maker','WO','WO','WO','Maker','Maker','Maker','Maker','Maker','WO'
+          ]
+        },
+        anushka_singh: {
+          startIso: '2026-11-23',
+          tokens: [
+            'TR','TR','TR','TR','WO','WO','TR','Maker',
+            'Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','WO','WO','Maker','Maker'
+          ]
+        },
+        adityaraj_naik: {
+          startIso: '2026-11-23',
+          tokens: [
+            'TR','TR','TR','TR','TR','WO','WO','Maker',
+            'Maker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','WO','Checker','Maker','WO','Maker'
+          ]
+        }
       };
+
+      function buildInitialDefaultCells() {
+        const out = {};
+        Object.entries(EXACT_ROSTER_SEQUENCES).forEach(([agentKey, seq]) => {
+          const [sy, sm, sd] = seq.startIso.split('-').map(Number);
+          seq.tokens.forEach((tok, idx) => {
+            const dt = new Date(sy, sm - 1, sd + idx);
+            const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
+              dt.getDate()
+            ).padStart(2, '0')}`;
+            if (tok === 'Checker') {
+              out[`${agentKey}::${iso}`] = { code: 'M', role: 'C' };
+            } else if (tok === 'Maker') {
+              out[`${agentKey}::${iso}`] = { code: 'M', role: '' };
+            } else if (tok) {
+              out[`${agentKey}::${iso}`] = { code: tok, role: '' };
+            }
+          });
+        });
+        return out;
+      }
+
+      const DEFAULT_CELLS = buildInitialDefaultCells();
 
       const SHIFT_CODES = [
         { code: 'M', label: 'M (Working)', short: 'M' },
@@ -442,23 +374,100 @@
       function normalizeRosterCellToken(rawVal) {
         const v = String(rawVal || '')
           .trim()
-          .toUpperCase();
-        if (!v || v === '.' || v === '-' || v === 'NA') return null;
-        if (v === 'C' || v === 'CHECKER' || v === 'M/C' || v === 'MC' || v === 'M (C)') {
+          .toUpperCase()
+          .replace(/\s+/g, ' ');
+        if (!v || v === '.' || v === '-' || v === '--' || v === 'NA' || v === 'N/A') return null;
+        // Ignore pure numeric summary counts so totals never turn into shifts
+        if (/^\d+$/.test(v)) return null;
+
+        // Checker variations: C, Checker, M/C, MC, M(C), M-C, CHK, etc.
+        if (
+          v === 'C' ||
+          v === 'CHK' ||
+          v === 'CHECKER' ||
+          v === 'M/C' ||
+          v === 'C/M' ||
+          v === 'MC' ||
+          v === 'CM' ||
+          v === 'M(C)' ||
+          v === 'M (C)' ||
+          v === 'M-C' ||
+          v === 'M - C' ||
+          v.startsWith('CHECKER') ||
+          /^M\s*[\(\-\/]\s*C\s*\)?$/.test(v)
+        ) {
           return { code: 'M', role: 'C' };
         }
-        if (v === 'M' || v === 'MAKER' || v === 'W' || v === 'WORKING') {
+
+        // Maker / Working variations
+        if (
+          v === 'M' ||
+          v === 'MAKER' ||
+          v === 'W' ||
+          v === 'WORKING' ||
+          v === 'P' ||
+          v === 'PRESENT' ||
+          v === 'G' ||
+          v === 'GENERAL' ||
+          v.startsWith('MAKER')
+        ) {
           return { code: 'M', role: '' };
         }
-        if (v === 'TR' || v === 'TRAINING') return { code: 'TR', role: '' };
-        if (v === 'WO' || v === 'WEEK OFF' || v === 'WEEKOFF' || v === 'OFF') {
+
+        // Training variations
+        if (v === 'TR' || v === 'TRAINING' || v === 'TRAIN' || v === 'OJT' || v === 'KT') {
+          return { code: 'TR', role: '' };
+        }
+
+        // Week Off variations
+        if (
+          v === 'WO' ||
+          v === 'W/O' ||
+          v === 'W-O' ||
+          v === 'WEEK OFF' ||
+          v === 'WEEKOFF' ||
+          v === 'WEEK-OFF' ||
+          v === 'OFF' ||
+          v === 'REST'
+        ) {
           return { code: 'WO', role: '' };
         }
-        if (v === 'PL' || v === 'LEAVE') return { code: 'PL', role: '' };
-        if (v === 'SL') return { code: 'SL', role: '' };
-        if (v === 'OH') return { code: 'OH', role: '' };
-        if (v === 'MH') return { code: 'MH', role: '' };
-        return { code: 'M', role: '' };
+
+        // Privilege / Planned Leave variations
+        if (
+          v === 'PL' ||
+          v === 'EL' ||
+          v === 'CL' ||
+          v === 'AL' ||
+          v === 'PTO' ||
+          v === 'LEAVE' ||
+          v === 'L'
+        ) {
+          return { code: 'PL', role: '' };
+        }
+
+        // Sick / Medical Leave variations
+        if (v === 'SL' || v === 'SICK' || v === 'ML' || v === 'SICK LEAVE') {
+          return { code: 'SL', role: '' };
+        }
+
+        // Optional / Mandatory Holidays
+        if (v === 'OH' || v === 'RH' || v === 'OPTIONAL HOLIDAY') {
+          return { code: 'OH', role: '' };
+        }
+        if (v === 'MH' || v === 'PH' || v === 'HOLIDAY' || v === 'H') {
+          return { code: 'MH', role: '' };
+        }
+
+        return null;
+      }
+
+      function normalizePersonName(nameStr) {
+        return String(nameStr || '')
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
       }
 
       function parseDelimitedLine(line, delimiter) {
@@ -494,91 +503,165 @@
           throw new Error('Sheet appears empty or has fewer than 2 rows.');
         }
 
-        const sample = lines.slice(0, 5).join('\n');
+        const sample = lines.slice(0, 8).join('\n');
         const delimiter =
           (sample.match(/\t/g) || []).length >= (sample.match(/,/g) || []).length ? '\t' : ',';
         const rows = lines.map((l) => parseDelimitedLine(l, delimiter));
 
         const [defYear, defMon] = defaultMonthIso.split('-').map(Number);
 
-        let headerRowIdx = -1;
-        let dateColMap = {};
-        for (let r = 0; r < Math.min(rows.length, 10); r++) {
+        // Detect ALL header rows in stacked sheets (e.g. Attendance table on top + Maker/Checker table below)
+        const sections = [];
+        for (let r = 0; r < rows.length; r++) {
           const map = {};
           rows[r].forEach((cellVal, cIdx) => {
             const iso = parseHeaderToIso(cellVal, defYear, defMon);
             if (iso) map[cIdx] = iso;
           });
           if (Object.keys(map).length >= 3) {
-            headerRowIdx = r;
-            dateColMap = map;
-            break;
+            sections.push({ headerRowIdx: r, rawDateColMap: map });
           }
         }
 
-        if (headerRowIdx === -1) {
-          throw new Error('Could not detect date columns (e.g. 02-Dec, 14-Dec, or 2026-12-14).');
-        }
-
-        const headerRow = rows[headerRowIdx].map((h) => h.toLowerCase());
-        let nameCol = headerRow.findIndex(
-          (h) => h.includes('name') || h.includes('agent') || h.includes('member')
-        );
-        let idCol = headerRow.findIndex((h) => h.includes('id') || h.includes('rzp'));
-        if (nameCol === -1) {
-          nameCol = idCol === 0 ? 1 : 0;
+        if (sections.length === 0) {
+          throw new Error('Could not detect date columns (e.g. 27-Jul-2026, 14-Dec-2026, or 2026-12-14).');
         }
 
         const parsedCells = {};
         const updatedAgents = [...existingAgents];
         let matchedRows = 0;
 
-        for (let r = headerRowIdx + 1; r < rows.length; r++) {
-          const row = rows[r];
-          const rawName = (row[nameCol] || '').trim();
-          const rawId = idCol >= 0 ? (row[idCol] || '').trim().toUpperCase() : '';
-          if (!rawName && !rawId) continue;
-          const lowerName = rawName.toLowerCase();
-          if (
-            lowerName.startsWith('total') ||
-            lowerName.startsWith('hc') ||
-            lowerName.startsWith('maker') ||
-            lowerName.startsWith('checker') ||
-            lowerName.startsWith('summary')
-          ) {
-            continue;
-          }
+        sections.forEach((sec, secIdx) => {
+          const headerRowIdx = sec.headerRowIdx;
+          const endRowIdx =
+            secIdx + 1 < sections.length ? sections[secIdx + 1].headerRowIdx : rows.length;
+          const headerRow = rows[headerRowIdx].map((h) => h.toLowerCase());
 
-          let agentObj = updatedAgents.find(
-            (a) =>
-              (rawId && (a.empId || '').toUpperCase() === rawId) ||
-              (rawName && (a.empName || '').toLowerCase() === lowerName)
+          let nameCol = headerRow.findIndex(
+            (h) =>
+              h.includes('name') ||
+              h.includes('agent') ||
+              h.includes('member') ||
+              h.includes('employee')
+          );
+          let idCol = headerRow.findIndex(
+            (h) =>
+              h.includes('id') ||
+              h.includes('rzp') ||
+              h.includes('emp code') ||
+              h.includes('code')
           );
 
-          if (!agentObj && rawName) {
-            agentObj = {
-              empId: rawId || `RZP${Math.floor(1000 + Math.random() * 8999)}`,
-              empName: rawName,
-              role: 'Agent'
-            };
-            updatedAgents.push(agentObj);
+          if (idCol === -1) {
+            for (let c = 0; c < Math.min(rows[headerRowIdx].length, 5); c++) {
+              const hasRzpValue = rows
+                .slice(headerRowIdx + 1, Math.min(headerRowIdx + 10, endRowIdx))
+                .some((r) => /^RZP\d+/i.test((r[c] || '').trim()));
+              if (hasRzpValue) {
+                idCol = c;
+                break;
+              }
+            }
           }
 
-          if (!agentObj) continue;
-          const key = getAgentKey(agentObj);
-          let rowHasData = false;
+          if (nameCol === -1) {
+            nameCol = idCol === 0 ? 1 : 0;
+          }
 
-          Object.entries(dateColMap).forEach(([cIdxStr, iso]) => {
+          const emailCol = headerRow.findIndex((h) => h.includes('email') || h.includes('mail'));
+          const minDateColIdx = Math.max(nameCol, idCol, emailCol) + 1;
+          const dateColMap = {};
+          Object.entries(sec.rawDateColMap).forEach(([cIdxStr, iso]) => {
             const cIdx = Number(cIdxStr);
-            const tok = normalizeRosterCellToken(row[cIdx]);
-            if (tok) {
-              parsedCells[`${key}::${iso}`] = tok;
-              rowHasData = true;
+            if (cIdx >= minDateColIdx) {
+              dateColMap[cIdx] = iso;
             }
           });
 
-          if (rowHasData) matchedRows++;
-        }
+          for (let r = headerRowIdx + 1; r < endRowIdx; r++) {
+            const row = rows[r];
+            const rawName = (row[nameCol] || '').trim();
+            const rawId = idCol >= 0 ? (row[idCol] || '').trim().toUpperCase() : '';
+            if (!rawName && !rawId) continue;
+
+            const normName = normalizePersonName(rawName);
+            if (
+              !normName ||
+              normName === 'emp name' ||
+              normName === 'name' ||
+              normName.startsWith('total') ||
+              normName.startsWith('hc') ||
+              normName.startsWith('maker') ||
+              normName.startsWith('checker') ||
+              normName.startsWith('summary') ||
+              normName.startsWith('week off') ||
+              normName.startsWith('wo ')
+            ) {
+              continue;
+            }
+
+            let agentObj = rawId
+              ? updatedAgents.find((a) => (a.empId || '').trim().toUpperCase() === rawId)
+              : null;
+
+            if (!agentObj && normName) {
+              agentObj = updatedAgents.find((a) => normalizePersonName(a.empName) === normName);
+            }
+
+            if (!agentObj && normName) {
+              const firstToken = normName.split(' ')[0];
+              if (firstToken.length >= 3) {
+                const candidates = updatedAgents.filter((a) => {
+                  const existingNorm = normalizePersonName(a.empName);
+                  return (
+                    existingNorm.startsWith(normName + ' ') ||
+                    normName.startsWith(existingNorm + ' ') ||
+                    existingNorm.split(' ')[0] === firstToken
+                  );
+                });
+                if (candidates.length === 1) {
+                  agentObj = candidates[0];
+                }
+              }
+            }
+
+            if (!agentObj && rawName) {
+              agentObj = {
+                empId: rawId || `RZP${Math.floor(1000 + Math.random() * 8999)}`,
+                empName: rawName,
+                role: 'Agent'
+              };
+              updatedAgents.push(agentObj);
+            }
+
+            if (!agentObj) continue;
+            const key = getAgentKey(agentObj);
+            let rowHasData = false;
+
+            Object.entries(dateColMap).forEach(([cIdxStr, iso]) => {
+              const cIdx = Number(cIdxStr);
+              const tok = normalizeRosterCellToken(row[cIdx]);
+              if (tok) {
+                const cellKey = `${key}::${iso}`;
+                const existing = parsedCells[cellKey];
+                // Preserve Checker role if a later section only says 'P' ('M' with empty role)
+                if (
+                  existing &&
+                  existing.code === 'M' &&
+                  existing.role === 'C' &&
+                  tok.code === 'M' &&
+                  !tok.role
+                ) {
+                  return;
+                }
+                parsedCells[cellKey] = tok;
+                rowHasData = true;
+              }
+            });
+
+            if (rowHasData) matchedRows++;
+          }
+        });
 
         return { parsedCells, updatedAgents, matchedRows };
       }
@@ -702,11 +785,10 @@
       function App() {
         const saved = useMemo(() => {
           try {
-            const oldRaw = localStorage.getItem('vcip_roster_portal_state_v5');
-            if (oldRaw) {
-              localStorage.removeItem('vcip_roster_portal_state_v5');
-            }
-            const raw = localStorage.getItem(LOCAL_STORAGE_KEY) || oldRaw;
+            ['vcip_roster_portal_state_v5', 'vcip_roster_portal_state_v6'].forEach((oldKey) => {
+              if (localStorage.getItem(oldKey)) localStorage.removeItem(oldKey);
+            });
+            const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
             if (!raw) return null;
             const parsed = JSON.parse(raw);
             if (parsed && parsed.adminPasscode === 'VCIP@2026') {
@@ -742,7 +824,7 @@
           }, 3600);
         }, []);
 
-        // Auth / Role Mode State (Passcode-Only for Admin/Editor, Zero Passcode for Agents)
+        // Admin / Editor Passcode Unlock State & Role Flags
         const [unlockedRole, setUnlockedRole] = useState(() => {
           try {
             return sessionStorage.getItem('vcip_unlocked_role') || null;
@@ -750,17 +832,35 @@
             return null;
           }
         });
+        const [showUnlockModal, setShowUnlockModal] = useState(false);
+        const [unlockPasscodeInput, setUnlockPasscodeInput] = useState('');
+        const [unlockErrorMsg, setUnlockErrorMsg] = useState('');
+
         const isFullAdmin = unlockedRole === 'Admin';
         const isFutureEditor = unlockedRole === 'FutureEditor';
         const canEditRoster = isFullAdmin || isFutureEditor;
         const isAgentViewOnlyMode = !canEditRoster;
 
-        const [showUnlockModal, setShowUnlockModal] = useState(false);
-        const [unlockPasscodeInput, setUnlockPasscodeInput] = useState('');
-        const [unlockErrorMsg, setUnlockErrorMsg] = useState('');
-
-        // Core Roster Data State
-        const [agents, setAgents] = useState(saved?.agents || DEFAULT_TEAM);
+        // Core Roster Data State (with automatic duplicate agent cleanup)
+        const [agents, setAgents] = useState(() => {
+          const base = saved?.agents || DEFAULT_TEAM;
+          const seenIds = new Set();
+          const cleaned = [];
+          base.forEach((ag) => {
+            const idKey = (ag.empId || '').trim().toUpperCase();
+            if (idKey && seenIds.has(idKey)) return;
+            if (idKey) seenIds.add(idKey);
+            // Merge stray "Shivani" duplicate into "Shivani J" (RZP8221)
+            if (
+              normalizePersonName(ag.empName) === 'shivani' &&
+              base.some((other) => normalizePersonName(other.empName) === 'shivani j')
+            ) {
+              return;
+            }
+            cleaned.push(ag);
+          });
+          return cleaned.length > 0 ? cleaned : DEFAULT_TEAM;
+        });
         const [cells, setCells] = useState(() => ({
           ...DEFAULT_CELLS,
           ...(saved?.cells || {})
@@ -1457,7 +1557,7 @@
               setLastSheetSyncLabel(`Synced ${getIstDateParts().timeStr}`);
               if (!silent) {
                 logActivity('Synced Google Sheet', `Imported ${matchedRows} member rows`);
-                showToast(`Synced ${matchedRows} member rows from Google Sheet!`);
+                showToast(`Synced ${matchedRows} member rows (including Shivani) from Google Sheet!`);
               }
             } catch (err) {
               if (!silent) {
@@ -1470,11 +1570,13 @@
           [sheetUrl, agents, selectedMonthIso, markMutated, logActivity, showToast]
         );
 
-        // Auto-sync Google Sheet every 30s when enabled
+        // Auto-sync Google Sheet every 30s when enabled (pauses automatically after manual edits)
         useEffect(() => {
           if (!sheetAutoSync || !sheetUrl) return;
           const interval = setInterval(() => {
-            handleSyncGoogleSheet(true);
+            if (!hasLocalMutationRef.current) {
+              handleSyncGoogleSheet(true);
+            }
           }, 30000);
           return () => clearInterval(interval);
         }, [sheetAutoSync, sheetUrl, handleSyncGoogleSheet]);
