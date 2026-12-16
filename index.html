@@ -74,136 +74,11 @@
 
       const FIRESTORE_COLLECTION = 'roster_state';
       const FIRESTORE_DOC_ID = 'v1';
-      const LOCAL_STORAGE_KEY = 'vcip_roster_portal_state_v7';
+      const LOCAL_STORAGE_KEY = 'vcip_roster_portal_state_v9';
       const DEFAULT_ADMIN_PASSCODE = 'VCIP@1234';
       const DEFAULT_FUTURE_PASSCODE = 'VCIP@FUTURE';
-
       const DEFAULT_SHEET_URL =
         'https://docs.google.com/spreadsheets/d/1FKM3Oh6Q6Zm_VmuMU1QkEnWZY0Uf0u_TajXd3F23gKo/edit?gid=973790513#gid=973790513';
-
-      const DEFAULT_TEAM = [
-        { empId: 'RZP8163', empName: 'Neelam Kumari', role: 'Agent' },
-        { empId: 'RZP8221', empName: 'Shivani J', role: 'Agent' },
-        { empId: 'RZP8217', empName: 'Goutom Das', role: 'Admin' },
-        { empId: 'RZP8248', empName: 'Vanshika Malhan', role: 'Agent' },
-        { empId: 'RZP8730', empName: 'Parmita Kar', role: 'Agent' },
-        { empId: 'RZP8790', empName: 'Biswamohan Pati', role: 'Agent' },
-        { empId: 'RZP8787', empName: 'Anushka Singh', role: 'Agent' },
-        { empId: 'RZP8800', empName: 'Adityaraj Naik', role: 'Agent' }
-      ];
-
-      // Exact Roster Dataset (27-Jul-2026 through 20-Dec-2026) from official sheet
-      const EXACT_ROSTER_SEQUENCES = {
-        neelam_kumari: {
-          startIso: '2026-07-27',
-          tokens: [
-            'Maker','Maker','Maker','Checker','Checker',
-            'WO','WO','Maker','Maker','WO','WO','Checker','Maker','Checker','Maker','WO','Checker','Checker','Maker','MH','WO','PL','Maker','Checker','Maker','Checker','WO','WO','WO','Maker','Checker','Maker','OH','WO','Maker','Maker',
-            'Checker','Maker','Maker','OH','WO','WO','Maker','Checker','WO','WO','Maker','Maker','Checker','MH','Maker','Checker','Maker','Checker','WO','WO','PL','PL','PL','Checker','Maker','WO','WO','Checker','WO','WO',
-            'Checker','MH','Maker','Maker','Maker','Checker','Maker','Maker','Checker','WO','WO','Maker','Checker','Maker','WO','WO','Checker','Maker','Maker','Maker','MH','Checker','Maker','WO','WO','Checker','Maker','Maker','WO','WO','Maker',
-            'Checker','Maker','Checker','Maker','Checker','Maker','WO','WO','MH','WO','Checker','Maker','Maker','Maker','WO','WO','Checker','Maker','Maker','Checker','Maker','WO','Maker','Maker','Maker','Checker','Maker','WO','WO','PL',
-            'PL','PL','PL','PL','WO','WO','PL','PL','PL','PL','PL','WO','WO','WO','WO','SL','SL','SL','SL','SL'
-          ]
-        },
-        shivani_j: {
-          startIso: '2026-07-27',
-          tokens: [
-            'Maker','Maker','Checker','WO','WO',
-            'Maker','Checker','Maker','Maker','Checker','Checker','Maker','WO','WO','Maker','Checker','WO','WO','Checker','MH','Maker','Maker','WO','WO','Maker','Checker','Maker','Checker','Maker','Checker','WO','WO','OH','Maker','Maker','Checker',
-            'Maker','Checker','Maker','Maker','WO','WO','Checker','Maker','Checker','WO','WO','Maker','Maker','MH','Checker','Checker','Maker','Maker','WO','WO','Checker','Maker','Maker','PL','PL','WO','WO','Maker','Checker','Maker',
-            'Checker','MH','WO','WO','Maker','Checker','WO','WO','Maker','Checker','Maker','Maker','Checker','Maker','WO','WO','Maker','Checker','Checker','OH','Maker','Maker','Maker','WO','WO','Maker','Checker','Checker','Maker','WO','WO',
-            'Maker','WO','Checker','Maker','Maker','Checker','Maker','WO','MH','Maker','Checker','Maker','Maker','WO','WO','Maker','Maker','Checker','Maker','WO','WO','Checker','Maker','Checker','Maker','Maker','WO','WO','Checker','WO',
-            'WO','Checker','Maker','Maker','Maker','Maker','WO','Checker','Maker','SL','Maker','Maker','WO','Checker','Maker','Checker','Maker','Checker','WO','WO'
-          ]
-        },
-        goutom_das: {
-          startIso: '2026-07-27',
-          tokens: [
-            'Checker','Checker','Maker','Maker','Maker',
-            'WO','WO','Checker','Checker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','Checker','WO','MH','WO','PL','PL','PL','PL','PL','WO','WO','PL','PL','PL','PL','PL','WO','WO','Maker',
-            'Maker','WO','WO','Checker','Maker','Checker','WO','Maker','Maker','Maker','Checker','Checker','WO','Maker','Checker','WO','WO','Checker','Maker','Maker','Checker','Maker','Maker','WO','WO','Checker','Maker','WO','WO','Checker',
-            'Maker','MH','Checker','Maker','Maker','Maker','Checker','Checker','Maker','WO','WO','Checker','WO','WO','Checker','Maker','Maker','Maker','PL','Maker','Checker','Maker','Maker','WO','WO','WO','SL','Maker','Maker','Maker','Checker',
-            'WO','Checker','Maker','Checker','Maker','PL','WO','WO','MH','WO','WO','Checker','Checker','Maker','Maker','Maker','Checker','WO','WO','Maker','Checker','Maker','Checker','Maker','WO','WO','Checker','Maker','Maker','Maker',
-            'Checker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','WO','WO','Checker','Maker','Checker','Maker','Checker','WO','WO','Checker'
-          ]
-        },
-        vanshika_malhan: {
-          startIso: '2026-07-27',
-          tokens: [
-            'Checker','Checker','WO','WO','Maker',
-            'Maker','Maker','Maker','Maker','Checker','Checker','Maker','WO','WO','WO','Maker','Checker','Maker','Checker','MH','WO','Checker','Maker','Checker','Maker','Maker','WO','WO','Checker','Maker','WO','WO','Maker','Maker','Checker','Maker',
-            'Checker','Maker','Checker','OH','WO','WO','Maker','WO','WO','Checker','Checker','Maker','Maker','MH','Maker','Maker','Checker','Maker','WO','WO','Maker','Maker','WO','WO','Checker','Maker','Checker','Maker','Maker','Maker',
-            'Checker','MH','WO','WO','Maker','Maker','Checker','WO','WO','Maker','Checker','Checker','Maker','Checker','Maker','Maker','WO','WO','Maker','Checker','Maker','WO','WO','Maker','Checker','Maker','Maker','Maker','Checker','Checker','WO',
-            'WO','Maker','Maker','WO','WO','Checker','Checker','Maker','Maker','Checker','Maker','Maker','Maker','WO','WO','WO','Maker','Maker','Checker','Maker','Checker','WO','Maker','Checker','Maker','Maker','Checker','WO','WO','TR',
-            'TR','TR','WO','WO','Checker','Maker','Checker','Maker','Checker','Checker','Maker','WO','WO','WO','Checker','Maker','Checker','Maker','Checker','WO'
-          ]
-        },
-        parmita_kar: {
-          startIso: '2026-07-27',
-          tokens: [
-            'Maker','Maker','Maker','Maker','Maker',
-            'WO','WO','Maker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','WO','WO','MH','Maker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','Maker','Maker','WO','WO','WO',
-            'Maker','Maker','Maker','Maker','Maker','WO','Maker','Maker','Maker','Maker','Maker','WO','WO','MH','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','SL','WO','WO','Maker','Maker','Maker','Maker',
-            'Maker','MH','WO','WO','WO','Maker','Maker','Maker','Maker','Maker','WO','Maker','Maker','Maker','Maker','Maker','WO','WO','PL','OH','MH','PL','PL','WO','WO','PL','PL','PL','PL','PL','WO',
-            'WO','Maker','Maker','Maker','WO','WO','Maker','Maker','MH','Checker','Maker','WO','WO','Checker','Maker','WO','Maker','Maker','Maker','Checker','WO','Maker','Checker','Maker','Maker','Checker','Maker','WO','WO','Maker',
-            'Maker','WO','WO','Maker','Maker','Checker','Maker','Maker','Maker','WO','WO','Checker','Maker','Checker','Maker','Checker','PL','PL','WO','WO'
-          ]
-        },
-        biswamohan_pati: {
-          startIso: '2026-11-23',
-          tokens: [
-            'TR','TR','TR','TR','WO','WO','TR','Maker',
-            'Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','Maker','Maker','WO','WO','WO','Maker','Maker','Maker','Maker','Maker','WO'
-          ]
-        },
-        anushka_singh: {
-          startIso: '2026-11-23',
-          tokens: [
-            'TR','TR','TR','TR','WO','WO','TR','Maker',
-            'Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','WO','WO','Maker','Maker'
-          ]
-        },
-        adityaraj_naik: {
-          startIso: '2026-11-23',
-          tokens: [
-            'TR','TR','TR','TR','TR','WO','WO','Maker',
-            'Maker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','WO','Checker','Maker','WO','Maker'
-          ]
-        }
-      };
-
-      function buildInitialDefaultCells() {
-        const out = {};
-        Object.entries(EXACT_ROSTER_SEQUENCES).forEach(([agentKey, seq]) => {
-          const [sy, sm, sd] = seq.startIso.split('-').map(Number);
-          seq.tokens.forEach((tok, idx) => {
-            const dt = new Date(sy, sm - 1, sd + idx);
-            const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
-              dt.getDate()
-            ).padStart(2, '0')}`;
-            if (tok === 'Checker') {
-              out[`${agentKey}::${iso}`] = { code: 'M', role: 'C' };
-            } else if (tok === 'Maker') {
-              out[`${agentKey}::${iso}`] = { code: 'M', role: '' };
-            } else if (tok) {
-              out[`${agentKey}::${iso}`] = { code: tok, role: '' };
-            }
-          });
-        });
-        return out;
-      }
-
-      const DEFAULT_CELLS = buildInitialDefaultCells();
-
-      const SHIFT_CODES = [
-        { code: 'M', label: 'M (Working)', short: 'M' },
-        { code: 'TR', label: 'TR (Training)', short: 'TR' },
-        { code: 'WO', label: 'WO (Week Off)', short: 'WO' },
-        { code: 'PL', label: 'PL (Privilege Leave)', short: 'PL' },
-        { code: 'SL', label: 'SL (Sick Leave)', short: 'SL' },
-        { code: 'OH', label: 'OH (Optional Holiday)', short: 'OH' },
-        { code: 'MH', label: 'MH (Mandatory Holiday)', short: 'MH' }
-      ];
 
       const MONTH_NAMES = [
         'Jan',
@@ -219,74 +94,104 @@
         'Nov',
         'Dec'
       ];
-
       const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-      // =========================================================================
-      // 2. DATE, ROSTER & PARSING HELPERS
-      // =========================================================================
-      function getIstDateParts() {
-        const now = new Date();
-        const istString = now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' });
-        const d = new Date(istString);
-        const yyyy = d.getFullYear();
-        const mm = String(d.getMonth() + 1).padStart(2, '0');
-        const dd = String(d.getDate()).padStart(2, '0');
-        const hh = String(d.getHours()).padStart(2, '0');
-        const min = String(d.getMinutes()).padStart(2, '0');
-        const ss = String(d.getSeconds()).padStart(2, '0');
-        return {
-          iso: `${yyyy}-${mm}-${dd}`,
-          monthIso: `${yyyy}-${mm}`,
-          timeStr: `${hh}:${min}:${ss}`,
-          dayLabel: `${DAY_NAMES[d.getDay()].toUpperCase()} ${dd} ${MONTH_NAMES[d.getMonth()].toUpperCase()}`,
-          fullBanner: `${DAY_NAMES[d.getDay()].toUpperCase()} ${dd} ${MONTH_NAMES[d.getMonth()].toUpperCase()} ${yyyy}`
-        };
-      }
+      const DEFAULT_TEAM = [
+        {
+          empId: 'RZP8163',
+          empName: 'Neelam Kumari',
+          email: 'neelam.kumari@razorpay.com',
+          role: 'Agent'
+        },
+        {
+          empId: 'RZP8221',
+          empName: 'Shivani J',
+          email: 'shivani.j@razorpay.com',
+          role: 'Agent'
+        },
+        {
+          empId: 'RZP8217',
+          empName: 'Goutom Das',
+          email: 'goutom.das@razorpay.com',
+          role: 'Admin'
+        },
+        {
+          empId: 'RZP8248',
+          empName: 'Vanshika Malhan',
+          email: 'vanshika.malhan@razorpay.com',
+          role: 'Agent'
+        },
+        {
+          empId: 'RZP8730',
+          empName: 'Parmita Kar',
+          email: 'parmita.kar@razorpay.com',
+          role: 'Agent'
+        },
+        {
+          empId: 'RZP8790',
+          empName: 'Biswamohan Pati',
+          email: 'biswamohan.pati@razorpay.com',
+          role: 'Agent'
+        },
+        {
+          empId: 'RZP8787',
+          empName: 'Anushka Singh',
+          email: 'anushka.singh@razorpay.com',
+          role: 'Agent'
+        },
+        {
+          empId: 'RZP8800',
+          empName: 'Adityaraj Naik',
+          email: 'adityaraj.naik@razorpay.com',
+          role: 'Agent'
+        }
+      ];
 
       function getAgentKey(ag) {
         if (!ag) return '';
-        if (ag.key) return ag.key;
-        return String(ag.empName || ag.empId || '')
+        return String(ag.empId || ag.email || ag.empName || '')
           .trim()
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '_')
-          .replace(/^_|_$/g, '');
+          .toUpperCase();
       }
 
-      function isWorkingCode(code) {
-        return code === 'M' || code === 'TR';
+      function getIstDateParts() {
+        const now = new Date();
+        const istMs = now.getTime() + 5.5 * 60 * 60 * 1000;
+        const d = new Date(istMs);
+        const yyyy = d.getUTCFullYear();
+        const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const dd = String(d.getUTCDate()).padStart(2, '0');
+        const hh = String(d.getUTCHours()).padStart(2, '0');
+        const min = String(d.getUTCMinutes()).padStart(2, '0');
+        const ss = String(d.getUTCSeconds()).padStart(2, '0');
+        const dayStr = DAY_NAMES[d.getUTCDay()].toUpperCase();
+        const monStr = MONTH_NAMES[d.getUTCMonth()].toUpperCase();
+        return {
+          iso: `${yyyy}-${mm}-${dd}`,
+          timeStr: `${hh}:${min}:${ss}`,
+          dateLabel: `${dayStr} ${dd} ${monStr} ${yyyy}`
+        };
       }
 
-      function formatDisplayDate(iso) {
-        if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '';
-        const [y, m, d] = iso.split('-').map(Number);
-        const dt = new Date(y, m - 1, d);
-        return `${DAY_NAMES[dt.getDay()]}, ${String(d).padStart(2, '0')}-${MONTH_NAMES[m - 1]}`;
-      }
-
-      function formatShortDate(iso) {
-        if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '';
-        const [, m, d] = iso.split('-').map(Number);
-        return `${String(d).padStart(2, '0')}-${MONTH_NAMES[m - 1]}`;
-      }
-
-      function getMondayIso(iso) {
-        const [y, m, d] = iso.split('-').map(Number);
-        const dt = new Date(y, m - 1, d);
-        const day = dt.getDay();
-        const diff = day === 0 ? -6 : 1 - day;
-        dt.setDate(dt.getDate() + diff);
-        return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
-          dt.getDate()
+      function addDaysIso(iso, deltaDays) {
+        const [y, m, d] = String(iso || '2026-12-14')
+          .split('-')
+          .map(Number);
+        const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+        return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(
+          dt.getUTCDate()
         ).padStart(2, '0')}`;
       }
 
-      function addDaysIso(iso, delta) {
-        const [y, m, d] = iso.split('-').map(Number);
-        const dt = new Date(y, m - 1, d + delta);
-        return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
-          dt.getDate()
+      function getMondayIso(iso) {
+        const [y, m, d] = String(iso || '2026-12-14')
+          .split('-')
+          .map(Number);
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        const diff = (dt.getUTCDay() + 6) % 7;
+        dt.setUTCDate(dt.getUTCDate() - diff);
+        return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(
+          dt.getUTCDate()
         ).padStart(2, '0')}`;
       }
 
@@ -295,21 +200,23 @@
       }
 
       function getMonthDates(monthIso) {
-        const [y, m] = monthIso.split('-').map(Number);
-        const daysInMonth = new Date(y, m, 0).getDate();
-        return Array.from({ length: daysInMonth }, (_, i) => {
-          const dd = String(i + 1).padStart(2, '0');
-          return `${y}-${String(m).padStart(2, '0')}-${dd}`;
-        });
+        const [y, m] = String(monthIso || '2026-12')
+          .split('-')
+          .map(Number);
+        if (!y || !m) return [];
+        const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        return Array.from(
+          { length: daysInMonth },
+          (_, i) => `${y}-${String(m).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`
+        );
       }
 
-      function getDateRangeIsos(startIso, endIso) {
-        if (!startIso) return [];
-        const end = endIso && endIso >= startIso ? endIso : startIso;
+      function getDatesBetween(startIso, endIso) {
+        if (!startIso || !endIso) return [];
         const out = [];
         let cur = startIso;
         let guard = 0;
-        while (cur <= end && guard < 62) {
+        while (cur <= endIso && guard < 62) {
           out.push(cur);
           cur = addDaysIso(cur, 1);
           guard++;
@@ -317,15 +224,310 @@
         return out;
       }
 
-      function parseHeaderToIso(headerStr, defaultYear = 2026, defaultMonth = 12) {
-        const clean = String(headerStr || '').trim();
+      function formatDisplayDate(iso) {
+        const [y, m, d] = String(iso || '2026-12-14')
+          .split('-')
+          .map(Number);
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        return `${DAY_NAMES[dt.getUTCDay()]}, ${String(d).padStart(2, '0')}-${MONTH_NAMES[m - 1]}`;
+      }
+
+      function formatShortDate(iso) {
+        const [, m, d] = String(iso || '2026-12-14')
+          .split('-')
+          .map(Number);
+        return `${String(d).padStart(2, '0')}-${MONTH_NAMES[m - 1]}`;
+      }
+
+      function isWorkingCode(code) {
+        return code === 'M' || code === 'TR';
+      }
+
+      function normalizeRosterCellToken(rawVal) {
+        const clean = String(rawVal || '')
+          .trim()
+          .replace(/^["']|["']$/g, '');
+        if (!clean || clean === '.' || clean === '-') return null;
+        const up = clean.toUpperCase();
+        if (
+          up === 'C' ||
+          up === 'CHECKER' ||
+          up === 'M/C' ||
+          up === 'M(C)' ||
+          up === 'M-C' ||
+          up === 'CHK' ||
+          up === 'C*'
+        ) {
+          return { code: 'M', role: 'C' };
+        }
+        if (up === 'M' || up === 'MAKER' || up === 'P' || up === 'PRESENT') {
+          return { code: 'M', role: '' };
+        }
+        if (up === 'TR' || up === 'TRAINING') return { code: 'TR', role: '' };
+        if (up === 'WO' || up === 'WEEK OFF' || up === 'WEEKOFF' || up === 'OFF') {
+          return { code: 'WO', role: '' };
+        }
+        if (up === 'PL') return { code: 'PL', role: '' };
+        if (up === 'SL') return { code: 'SL', role: '' };
+        if (up === 'OH') return { code: 'OH', role: '' };
+        if (up === 'MH') return { code: 'MH', role: '' };
+        return null;
+      }
+
+      function getCellStyle(code, role, isDark) {
+        if (!code) {
+          return isDark
+            ? 'bg-[#0a101d] border-slate-800 text-slate-500'
+            : 'bg-slate-50 border-slate-200 text-slate-400';
+        }
+        if (code === 'M' && role === 'C') {
+          return isDark
+            ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+            : 'bg-amber-50 border-amber-300 text-amber-800';
+        }
+        if (code === 'M') {
+          return isDark
+            ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-300'
+            : 'bg-emerald-50 border-emerald-300 text-emerald-800';
+        }
+        if (code === 'TR') {
+          return isDark
+            ? 'bg-cyan-500/20 border-cyan-500/45 text-cyan-300'
+            : 'bg-cyan-50 border-cyan-300 text-cyan-800';
+        }
+        if (code === 'WO') {
+          return isDark
+            ? 'bg-slate-800/90 border-slate-700 text-slate-300'
+            : 'bg-slate-200/80 border-slate-300 text-slate-700';
+        }
+        if (code === 'PL' || code === 'SL') {
+          return isDark
+            ? 'bg-rose-500/20 border-rose-500/45 text-rose-300'
+            : 'bg-rose-50 border-rose-300 text-rose-800';
+        }
+        return isDark
+          ? 'bg-purple-500/20 border-purple-500/45 text-purple-300'
+          : 'bg-purple-50 border-purple-300 text-purple-800';
+      }
+
+      function findMatchingAgent(agentsList, rawId, rawName, rawEmail) {
+        const idUp = String(rawId || '')
+          .trim()
+          .toUpperCase();
+        const emailLow = String(rawEmail || '')
+          .trim()
+          .toLowerCase();
+        const nameLow = String(rawName || '')
+          .trim()
+          .toLowerCase();
+
+        if (idUp) {
+          const byId = agentsList.find(
+            (a) => String(a.empId || '').trim().toUpperCase() === idUp
+          );
+          if (byId) return byId;
+        }
+        if (emailLow) {
+          const byEmail = agentsList.find(
+            (a) => String(a.email || '').trim().toLowerCase() === emailLow
+          );
+          if (byEmail) return byEmail;
+        }
+        if (nameLow) {
+          const byExactName = agentsList.find(
+            (a) => String(a.empName || '').trim().toLowerCase() === nameLow
+          );
+          if (byExactName) return byExactName;
+
+          const firstToken = nameLow.split(/\s+/)[0];
+          if (firstToken && firstToken.length >= 4) {
+            const firstMatches = agentsList.filter((a) =>
+              String(a.empName || '')
+                .trim()
+                .toLowerCase()
+                .startsWith(firstToken)
+            );
+            if (firstMatches.length === 1) return firstMatches[0];
+          }
+        }
+        return null;
+      }
+
+      function buildInitialDefaultCells() {
+        const out = {};
+        const assignSeq = (empId, startIso, seq) => {
+          seq.forEach((rawTok, idx) => {
+            const tok = normalizeRosterCellToken(rawTok);
+            if (tok) {
+              const iso = addDaysIso(startIso, idx);
+              out[`${empId}::${iso}`] = tok;
+            }
+          });
+        };
+
+        // 27-Jul-2026 to 20-Dec-2026 (147 days)
+        assignSeq('RZP8163', '2026-07-27', [
+          'Maker','Maker','Maker','Checker','Checker',
+          'WO','WO','Maker','Maker','WO','WO','Checker','Maker','Checker','Maker','WO','Checker','Checker','Maker','MH','WO','PL','Maker','Checker','Maker','Checker','WO','WO','WO','Maker','Checker','Maker','OH','WO','Maker','Maker',
+          'Checker','Maker','Maker','OH','WO','WO','Maker','Checker','WO','WO','Maker','Maker','Checker','MH','Maker','Checker','Maker','Checker','WO','WO','PL','PL','PL','Checker','Maker','WO','WO','Checker','WO','WO',
+          'Checker','MH','Maker','Maker','Maker','Checker','Maker','Maker','Checker','WO','WO','Maker','Checker','Maker','WO','WO','Checker','Maker','Maker','Maker','MH','Checker','Maker','WO','WO','Checker','Maker','Maker','WO','WO','Maker',
+          'Checker','Maker','Checker','Maker','Checker','Maker','WO','WO','MH','WO','Checker','Maker','Maker','Maker','WO','WO','Checker','Maker','Maker','Checker','Maker','WO','Maker','Maker','Maker','Checker','Maker','WO','WO','PL',
+          'PL','PL','PL','PL','WO','WO','PL','PL','PL','PL','PL','WO','WO','WO','WO','SL','SL','SL','SL','SL'
+        ]);
+
+        assignSeq('RZP8221', '2026-07-27', [
+          'Maker','Maker','Checker','WO','WO',
+          'Maker','Checker','Maker','Maker','Checker','Checker','Maker','WO','WO','Maker','Checker','WO','WO','Checker','MH','Maker','Maker','WO','WO','Maker','Checker','Maker','Checker','Maker','Checker','WO','WO','OH','Maker','Maker','Checker',
+          'Maker','Checker','Maker','Maker','WO','WO','Checker','Maker','Checker','WO','WO','Maker','Maker','MH','Checker','Checker','Maker','Maker','WO','WO','Checker','Maker','Maker','PL','PL','WO','WO','Maker','Checker','Maker',
+          'Checker','MH','WO','WO','Maker','Checker','WO','WO','Maker','Checker','Maker','Maker','Checker','Maker','WO','WO','Maker','Checker','Checker','OH','Maker','Maker','Maker','WO','WO','Maker','Checker','Checker','Maker','WO','WO',
+          'Maker','WO','Checker','Maker','Maker','Checker','Maker','WO','MH','Maker','Checker','Maker','Maker','WO','WO','Maker','Maker','Checker','Maker','WO','WO','Checker','Maker','Checker','Maker','Maker','WO','WO','Checker','WO',
+          'WO','Checker','Maker','Maker','Maker','Maker','WO','Checker','Maker','SL','Maker','Maker','WO','Checker','Maker','Checker','Maker','Checker','WO','WO'
+        ]);
+
+        assignSeq('RZP8217', '2026-07-27', [
+          'Checker','Checker','Maker','Maker','Maker',
+          'WO','WO','Checker','Checker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','Checker','WO','MH','WO','PL','PL','PL','PL','PL','WO','WO','PL','PL','PL','PL','PL','WO','WO','Maker',
+          'Maker','WO','WO','Checker','Maker','Checker','WO','Maker','Maker','Maker','Checker','Checker','WO','Maker','Checker','WO','WO','Checker','Maker','Maker','Checker','Maker','Maker','WO','WO','Checker','Maker','WO','WO','Checker',
+          'Maker','MH','Checker','Maker','Maker','Maker','Checker','Checker','Maker','WO','WO','Checker','WO','WO','Checker','Maker','Maker','Maker','PL','Maker','Checker','Maker','Maker','WO','WO','WO','SL','Maker','Maker','Maker','Checker',
+          'WO','Checker','Maker','Checker','Maker','PL','WO','WO','MH','WO','WO','Checker','Checker','Maker','Maker','Maker','Checker','WO','WO','Maker','Checker','Maker','Checker','Maker','WO','WO','Checker','Maker','Maker','Maker',
+          'Checker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','WO','WO','Checker','Maker','Checker','Maker','Checker','WO','WO','Checker'
+        ]);
+
+        assignSeq('RZP8248', '2026-07-27', [
+          'Checker','Checker','WO','WO','Maker',
+          'Maker','Maker','Maker','Maker','Checker','Checker','Maker','WO','WO','WO','Maker','Checker','Maker','Checker','MH','WO','Checker','Maker','Checker','Maker','Maker','WO','WO','Checker','Maker','WO','WO','Maker','Maker','Checker','Maker',
+          'Checker','Maker','Checker','OH','WO','WO','Maker','WO','WO','Checker','Checker','Maker','Maker','MH','Maker','Maker','Checker','Maker','WO','WO','Maker','Maker','WO','WO','Checker','Maker','Checker','Maker','Maker','Maker',
+          'Checker','MH','WO','WO','Maker','Maker','Checker','WO','WO','Maker','Checker','Checker','Maker','Checker','Maker','Maker','WO','WO','Maker','Checker','Maker','WO','WO','Maker','Checker','Maker','Maker','Maker','Checker','Checker','WO',
+          'WO','Maker','Maker','WO','WO','Checker','Checker','Maker','Maker','Checker','Maker','Maker','Maker','WO','WO','WO','Maker','Maker','Checker','Maker','Checker','WO','Maker','Checker','Maker','Maker','Checker','WO','WO','TR',
+          'TR','TR','WO','WO','Checker','Maker','Checker','Maker','Checker','Checker','Maker','WO','WO','WO','Checker','Maker','Checker','Maker','Checker','WO'
+        ]);
+
+        assignSeq('RZP8730', '2026-07-27', [
+          'Maker','Maker','Maker','Maker','Maker',
+          'WO','WO','Maker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','WO','WO','MH','Maker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','Maker','Maker','WO','WO','WO',
+          'Maker','Maker','Maker','Maker','Maker','WO','Maker','Maker','Maker','Maker','Maker','WO','WO','MH','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','SL','WO','WO','Maker','Maker','Maker','Maker',
+          'Maker','MH','WO','WO','WO','Maker','Maker','Maker','Maker','Maker','WO','Maker','Maker','Maker','Maker','Maker','WO','WO','PL','OH','MH','PL','PL','WO','WO','PL','PL','PL','PL','PL','WO',
+          'WO','Maker','Maker','Maker','WO','WO','Maker','Maker','MH','Checker','Maker','WO','WO','Checker','Maker','WO','Maker','Maker','Maker','Checker','WO','Maker','Checker','Maker','Maker','Checker','Maker','WO','WO','Maker',
+          'Maker','WO','WO','Maker','Maker','Checker','Maker','Maker','Maker','WO','WO','Checker','Maker','Checker','Maker','Checker','PL','PL','WO','WO'
+        ]);
+
+        assignSeq('RZP8790', '2026-12-07', [
+          'Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','Maker','Maker','WO','WO'
+        ]);
+
+        assignSeq('RZP8787', '2026-12-07', [
+          'Maker','Maker','WO','WO','Maker','Maker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker'
+        ]);
+
+        assignSeq('RZP8800', '2026-12-07', [
+          'Maker','Maker','Maker','Maker','Maker','WO','WO','Maker','Maker','Maker','WO','WO','Maker','Maker'
+        ]);
+
+        return out;
+      }
+
+      const DEFAULT_CELLS = buildInitialDefaultCells();
+
+      function buildBrandLogoSvgDataUri(brandLogo) {
+        const bg = (brandLogo && brandLogo.color) || '#1e222a';
+        const txt = String((brandLogo && brandLogo.text) || 'V').slice(0, 3);
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="${bg}" stroke="#475569" stroke-width="2"/><text x="32" y="40" text-anchor="middle" fill="#f8fafc" font-family="Inter,Arial,sans-serif" font-weight="900" font-size="26">${txt}</text></svg>`;
+        return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+      }
+
+      function VcipBrandLogo({ brandLogo, size = 40 }) {
+        const preset = brandLogo?.preset || 'vcip_emblem';
+        if (preset === 'image' && brandLogo?.imageUrl) {
+          return (
+            <img
+              src={brandLogo.imageUrl}
+              alt="VCIP Logo"
+              style={{ width: size, height: size }}
+              className="rounded-full object-cover border border-slate-600/80 shadow-md"
+            />
+          );
+        }
+        if (preset === 'badge') {
+          return (
+            <div
+              style={{
+                width: size,
+                height: size,
+                backgroundColor: brandLogo?.color || '#1e222a'
+              }}
+              className="rounded-full flex items-center justify-center font-black text-white text-base border border-slate-600/80 shadow-md select-none"
+            >
+              {(brandLogo?.text || 'V').slice(0, 3)}
+            </div>
+          );
+        }
+        return (
+          <div
+            style={{ width: size, height: size }}
+            className="rounded-full bg-gradient-to-br from-slate-700 via-slate-800 to-slate-950 border border-slate-600/80 shadow-md flex items-center justify-center relative overflow-hidden select-none"
+          >
+            <svg viewBox="0 0 48 48" className="w-full h-full">
+              <defs>
+                <linearGradient id="vcipVGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#f8fafc" />
+                  <stop offset="55%" stopColor="#cbd5e1" />
+                  <stop offset="100%" stopColor="#64748b" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M4 28 C12 22, 18 34, 26 28 C34 22, 40 32, 46 27"
+                fill="none"
+                stroke="#38bdf8"
+                strokeOpacity="0.35"
+                strokeWidth="2.2"
+              />
+              <path
+                d="M4 34 C12 28, 18 40, 26 34 C34 28, 40 38, 46 33"
+                fill="none"
+                stroke="#818cf8"
+                strokeOpacity="0.3"
+                strokeWidth="2"
+              />
+              <text
+                x="24"
+                y="31"
+                textAnchor="middle"
+                fill="url(#vcipVGrad)"
+                fontFamily="Inter, Arial, sans-serif"
+                fontWeight="900"
+                fontSize="22"
+              >
+                V
+              </text>
+            </svg>
+          </div>
+        );
+      }
+
+      function parseHeaderToIso(
+        headerStr,
+        defaultYear = 2026,
+        defaultMonth = 12,
+        slashOrder = 'DMY',
+        allowBareDay = false
+      ) {
+        const clean = String(headerStr || '').trim().replace(/^["']|["']$/g, '');
         if (!clean) return null;
         if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
 
-        const dmy = clean.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+        const dmy = clean.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
         if (dmy) {
-          const dd = String(Number(dmy[1])).padStart(2, '0');
-          const mm = String(Number(dmy[2])).padStart(2, '0');
+          let p1 = Number(dmy[1]);
+          let p2 = Number(dmy[2]);
+          let dayNum = p1;
+          let monNum = p2;
+          if (slashOrder === 'MDY' || p2 > 12) {
+            monNum = p1;
+            dayNum = p2;
+          }
+          if (monNum < 1 || monNum > 12 || dayNum < 1 || dayNum > 31) return null;
+          const dd = String(dayNum).padStart(2, '0');
+          const mm = String(monNum).padStart(2, '0');
           const yy = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
           return `${yy}-${mm}-${dd}`;
         }
@@ -334,7 +536,9 @@
           /(\d{1,2})[\s\-_]*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-_]*(\d{2,4})?/i
         );
         if (monMatch) {
-          const dd = String(Number(monMatch[1])).padStart(2, '0');
+          const dayNum = Number(monMatch[1]);
+          if (dayNum < 1 || dayNum > 31) return null;
+          const dd = String(dayNum).padStart(2, '0');
           const idx = MONTH_NAMES.findIndex(
             (m) => m.toLowerCase() === monMatch[2].slice(0, 3).toLowerCase()
           );
@@ -348,18 +552,25 @@
         }
 
         const revMon = clean.match(
-          /(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-_]*(\d{1,2})/i
+          /(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-_]*(\d{1,2})(?:[\s,\-_]+(\d{2,4}))?/i
         );
         if (revMon) {
           const idx = MONTH_NAMES.findIndex(
             (m) => m.toLowerCase() === revMon[1].slice(0, 3).toLowerCase()
           );
+          const dayNum = Number(revMon[2]);
+          if (dayNum < 1 || dayNum > 31) return null;
           const mm = String(idx + 1).padStart(2, '0');
-          const dd = String(Number(revMon[2])).padStart(2, '0');
-          return `${defaultYear}-${mm}-${dd}`;
+          const dd = String(dayNum).padStart(2, '0');
+          const yy = revMon[3]
+            ? revMon[3].length === 2
+              ? `20${revMon[3]}`
+              : revMon[3]
+            : String(defaultYear);
+          return `${yy}-${mm}-${dd}`;
         }
 
-        if (/^\d{1,2}$/.test(clean)) {
+        if (allowBareDay && /^\d{1,2}$/.test(clean)) {
           const num = Number(clean);
           if (num >= 1 && num <= 31) {
             return `${defaultYear}-${String(defaultMonth).padStart(2, '0')}-${String(num).padStart(
@@ -371,155 +582,132 @@
         return null;
       }
 
-      function normalizeRosterCellToken(rawVal) {
-        const v = String(rawVal || '')
-          .trim()
-          .toUpperCase()
-          .replace(/\s+/g, ' ');
-        if (!v || v === '.' || v === '-' || v === '--' || v === 'NA' || v === 'N/A') return null;
-        // Ignore pure numeric summary counts so totals never turn into shifts
-        if (/^\d+$/.test(v)) return null;
-
-        // Checker variations: C, Checker, M/C, MC, M(C), M-C, CHK, etc.
-        if (
-          v === 'C' ||
-          v === 'CHK' ||
-          v === 'CHECKER' ||
-          v === 'M/C' ||
-          v === 'C/M' ||
-          v === 'MC' ||
-          v === 'CM' ||
-          v === 'M(C)' ||
-          v === 'M (C)' ||
-          v === 'M-C' ||
-          v === 'M - C' ||
-          v.startsWith('CHECKER') ||
-          /^M\s*[\(\-\/]\s*C\s*\)?$/.test(v)
-        ) {
-          return { code: 'M', role: 'C' };
-        }
-
-        // Maker / Working variations
-        if (
-          v === 'M' ||
-          v === 'MAKER' ||
-          v === 'W' ||
-          v === 'WORKING' ||
-          v === 'P' ||
-          v === 'PRESENT' ||
-          v === 'G' ||
-          v === 'GENERAL' ||
-          v.startsWith('MAKER')
-        ) {
-          return { code: 'M', role: '' };
-        }
-
-        // Training variations
-        if (v === 'TR' || v === 'TRAINING' || v === 'TRAIN' || v === 'OJT' || v === 'KT') {
-          return { code: 'TR', role: '' };
-        }
-
-        // Week Off variations
-        if (
-          v === 'WO' ||
-          v === 'W/O' ||
-          v === 'W-O' ||
-          v === 'WEEK OFF' ||
-          v === 'WEEKOFF' ||
-          v === 'WEEK-OFF' ||
-          v === 'OFF' ||
-          v === 'REST'
-        ) {
-          return { code: 'WO', role: '' };
-        }
-
-        // Privilege / Planned Leave variations
-        if (
-          v === 'PL' ||
-          v === 'EL' ||
-          v === 'CL' ||
-          v === 'AL' ||
-          v === 'PTO' ||
-          v === 'LEAVE' ||
-          v === 'L'
-        ) {
-          return { code: 'PL', role: '' };
-        }
-
-        // Sick / Medical Leave variations
-        if (v === 'SL' || v === 'SICK' || v === 'ML' || v === 'SICK LEAVE') {
-          return { code: 'SL', role: '' };
-        }
-
-        // Optional / Mandatory Holidays
-        if (v === 'OH' || v === 'RH' || v === 'OPTIONAL HOLIDAY') {
-          return { code: 'OH', role: '' };
-        }
-        if (v === 'MH' || v === 'PH' || v === 'HOLIDAY' || v === 'H') {
-          return { code: 'MH', role: '' };
-        }
-
-        return null;
+      function detectRowSlashOrder(rowCells) {
+        let sawSecondOver12 = false;
+        let sawFirstOver12 = false;
+        rowCells.forEach((cell) => {
+          const m = String(cell || '')
+            .trim()
+            .match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+          if (m) {
+            if (Number(m[2]) > 12) sawSecondOver12 = true;
+            if (Number(m[1]) > 12) sawFirstOver12 = true;
+          }
+        });
+        if (sawSecondOver12 && !sawFirstOver12) return 'MDY';
+        return 'DMY';
       }
 
-      function normalizePersonName(nameStr) {
-        return String(nameStr || '')
-          .toLowerCase()
-          .replace(/[^a-z0-9\s]/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim();
-      }
-
-      function parseDelimitedLine(line, delimiter) {
-        const result = [];
-        let cur = '';
+      function parseDelimitedGrid(rawText, delimiter) {
+        const text = String(rawText || '');
+        const grid = [];
+        let row = [];
+        let cell = '';
         let inQuotes = false;
-        for (let i = 0; i < line.length; i++) {
-          const ch = line[i];
+
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          const next = text[i + 1];
           if (ch === '"') {
-            if (inQuotes && line[i + 1] === '"') {
-              cur += '"';
+            if (inQuotes && next === '"') {
+              cell += '"';
               i++;
             } else {
               inQuotes = !inQuotes;
             }
           } else if (ch === delimiter && !inQuotes) {
-            result.push(cur.trim());
-            cur = '';
-          } else {
-            cur += ch;
+            row.push(cell.trim());
+            cell = '';
+          } else if ((ch === '\n' || (ch === '\r' && next === '\n')) && !inQuotes) {
+            if (ch === '\r') i++;
+            row.push(cell.trim());
+            if (row.some((c) => c !== '')) {
+              grid.push(row);
+            }
+            row = [];
+            cell = '';
+          } else if (ch !== '\r') {
+            cell += ch;
           }
         }
-        result.push(cur.trim());
-        return result;
+        row.push(cell.trim());
+        if (row.some((c) => c !== '')) {
+          grid.push(row);
+        }
+        return grid;
       }
 
       function parseSpreadsheetText(rawText, existingAgents, defaultMonthIso = '2026-12') {
-        const lines = String(rawText || '')
-          .replace(/\r\n/g, '\n')
-          .split('\n')
-          .filter((l) => l.trim().length > 0);
-        if (lines.length < 2) {
-          throw new Error('Sheet appears empty or has fewer than 2 rows.');
+        const trimmed = String(rawText || '').trim();
+        if (!trimmed) {
+          throw new Error('Empty spreadsheet data.');
         }
-
-        const sample = lines.slice(0, 8).join('\n');
+        const firstLine = trimmed.split(/\r?\n/)[0] || '';
         const delimiter =
-          (sample.match(/\t/g) || []).length >= (sample.match(/,/g) || []).length ? '\t' : ',';
-        const rows = lines.map((l) => parseDelimitedLine(l, delimiter));
-
+          (firstLine.match(/\t/g) || []).length >= (firstLine.match(/,/g) || []).length ? '\t' : ',';
+        const rows = parseDelimitedGrid(trimmed, delimiter);
         const [defYear, defMon] = defaultMonthIso.split('-').map(Number);
 
-        // Detect ALL header rows in stacked sheets (e.g. Attendance table on top + Maker/Checker table below)
+        // Detect ALL valid header rows in stacked sheets (Attendance table + Maker/Checker table)
+        // Never treat numeric count rows (e.g. HC: 5, 6, 4...) as date header rows
         const sections = [];
         for (let r = 0; r < rows.length; r++) {
+          const firstColsLower = rows[r].slice(0, 5).map((c) => String(c || '').trim().toLowerCase());
+          const hasExplicitHeaderLabel = firstColsLower.some(
+            (h) =>
+              h === 'emp id' ||
+              h === 'emp name' ||
+              h === 'employee id' ||
+              h === 'employee name' ||
+              h === 'name' ||
+              h === 'agent' ||
+              h === 'team member'
+          );
+          const isSummaryCountRow = firstColsLower.some(
+            (h) =>
+              h === 'hc' ||
+              h === 'maker' ||
+              h === 'checker' ||
+              h === 'wo' ||
+              h === 'pl' ||
+              h === 'sl' ||
+              h === 'total' ||
+              h.startsWith('total ')
+          );
+          if (isSummaryCountRow) continue;
+
+          const slashOrder = detectRowSlashOrder(rows[r]);
           const map = {};
           rows[r].forEach((cellVal, cIdx) => {
-            const iso = parseHeaderToIso(cellVal, defYear, defMon);
+            const iso = parseHeaderToIso(
+              cellVal,
+              defYear,
+              defMon,
+              slashOrder,
+              hasExplicitHeaderLabel
+            );
             if (iso) map[cIdx] = iso;
           });
           if (Object.keys(map).length >= 3) {
-            sections.push({ headerRowIdx: r, rawDateColMap: map });
+            let empIdCol = rows[r].findIndex((c) =>
+              /^(emp\s*id|employee\s*id|id)$/i.test(String(c || '').trim())
+            );
+            let empNameCol = rows[r].findIndex((c) =>
+              /^(emp\s*name|employee\s*name|name|agent|team\s*member)$/i.test(String(c || '').trim())
+            );
+            let emailCol = rows[r].findIndex((c) =>
+              /^(email|email\s*id|mail)$/i.test(String(c || '').trim())
+            );
+            if (empIdCol === -1) empIdCol = 0;
+            if (empNameCol === -1) empNameCol = empIdCol + 1;
+            if (emailCol === -1) emailCol = empNameCol + 1;
+            sections.push({
+              headerRowIdx: r,
+              rawDateColMap: map,
+              empIdCol,
+              empNameCol,
+              emailCol
+            });
           }
         }
 
@@ -530,110 +718,55 @@
         const parsedCells = {};
         const updatedAgents = [...existingAgents];
         let matchedRows = 0;
+        const matchedAgentKeys = new Set();
 
-        sections.forEach((sec, secIdx) => {
-          const headerRowIdx = sec.headerRowIdx;
-          const endRowIdx =
-            secIdx + 1 < sections.length ? sections[secIdx + 1].headerRowIdx : rows.length;
-          const headerRow = rows[headerRowIdx].map((h) => h.toLowerCase());
+        sections.forEach((sec, sIdx) => {
+          const nextHeaderIdx =
+            sIdx + 1 < sections.length ? sections[sIdx + 1].headerRowIdx : rows.length;
+          const dateColMap = sec.rawDateColMap;
 
-          let nameCol = headerRow.findIndex(
-            (h) =>
-              h.includes('name') ||
-              h.includes('agent') ||
-              h.includes('member') ||
-              h.includes('employee')
-          );
-          let idCol = headerRow.findIndex(
-            (h) =>
-              h.includes('id') ||
-              h.includes('rzp') ||
-              h.includes('emp code') ||
-              h.includes('code')
-          );
-
-          if (idCol === -1) {
-            for (let c = 0; c < Math.min(rows[headerRowIdx].length, 5); c++) {
-              const hasRzpValue = rows
-                .slice(headerRowIdx + 1, Math.min(headerRowIdx + 10, endRowIdx))
-                .some((r) => /^RZP\d+/i.test((r[c] || '').trim()));
-              if (hasRzpValue) {
-                idCol = c;
-                break;
-              }
-            }
-          }
-
-          if (nameCol === -1) {
-            nameCol = idCol === 0 ? 1 : 0;
-          }
-
-          const emailCol = headerRow.findIndex((h) => h.includes('email') || h.includes('mail'));
-          const minDateColIdx = Math.max(nameCol, idCol, emailCol) + 1;
-          const dateColMap = {};
-          Object.entries(sec.rawDateColMap).forEach(([cIdxStr, iso]) => {
-            const cIdx = Number(cIdxStr);
-            if (cIdx >= minDateColIdx) {
-              dateColMap[cIdx] = iso;
-            }
-          });
-
-          for (let r = headerRowIdx + 1; r < endRowIdx; r++) {
+          for (let r = sec.headerRowIdx + 1; r < nextHeaderIdx; r++) {
             const row = rows[r];
-            const rawName = (row[nameCol] || '').trim();
-            const rawId = idCol >= 0 ? (row[idCol] || '').trim().toUpperCase() : '';
-            if (!rawName && !rawId) continue;
+            if (!row || row.length === 0) continue;
 
-            const normName = normalizePersonName(rawName);
+            const rawId = String(row[sec.empIdCol] || '').trim();
+            const rawName = String(row[sec.empNameCol] || '').trim();
+            const rawEmail = String(row[sec.emailCol] || '').trim();
+            const idLower = rawId.toLowerCase();
+            const nameLower = rawName.toLowerCase();
+
+            if (!rawId && !rawName && !rawEmail) continue;
             if (
-              !normName ||
-              normName === 'emp name' ||
-              normName === 'name' ||
-              normName.startsWith('total') ||
-              normName.startsWith('hc') ||
-              normName.startsWith('maker') ||
-              normName.startsWith('checker') ||
-              normName.startsWith('summary') ||
-              normName.startsWith('week off') ||
-              normName.startsWith('wo ')
+              idLower === 'emp id' ||
+              nameLower === 'emp name' ||
+              idLower === 'hc' ||
+              idLower === 'maker' ||
+              idLower === 'checker' ||
+              idLower === 'wo' ||
+              idLower === 'pl' ||
+              idLower === 'sl' ||
+              idLower.startsWith('total') ||
+              nameLower === 'hc' ||
+              nameLower.startsWith('total')
             ) {
               continue;
             }
 
-            let agentObj = rawId
-              ? updatedAgents.find((a) => (a.empId || '').trim().toUpperCase() === rawId)
-              : null;
-
-            if (!agentObj && normName) {
-              agentObj = updatedAgents.find((a) => normalizePersonName(a.empName) === normName);
-            }
-
-            if (!agentObj && normName) {
-              const firstToken = normName.split(' ')[0];
-              if (firstToken.length >= 3) {
-                const candidates = updatedAgents.filter((a) => {
-                  const existingNorm = normalizePersonName(a.empName);
-                  return (
-                    existingNorm.startsWith(normName + ' ') ||
-                    normName.startsWith(existingNorm + ' ') ||
-                    existingNorm.split(' ')[0] === firstToken
-                  );
-                });
-                if (candidates.length === 1) {
-                  agentObj = candidates[0];
-                }
-              }
-            }
-
-            if (!agentObj && rawName) {
+            let agentObj = findMatchingAgent(updatedAgents, rawId, rawName, rawEmail);
+            if (!agentObj && (rawName || /^RZP\d+/i.test(rawId))) {
+              const displayName = rawName || rawId;
+              const emailSlug = displayName
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, '.')
+                .replace(/^\.|\.$/g, '');
               agentObj = {
-                empId: rawId || `RZP${Math.floor(1000 + Math.random() * 8999)}`,
-                empName: rawName,
+                empId: /^RZP\d+/i.test(rawId) ? rawId.toUpperCase() : '',
+                empName: displayName,
+                email: rawEmail || `${emailSlug || 'agent'}@razorpay.com`,
                 role: 'Agent'
               };
               updatedAgents.push(agentObj);
             }
-
             if (!agentObj) continue;
             const key = getAgentKey(agentObj);
             let rowHasData = false;
@@ -659,142 +792,98 @@
               }
             });
 
-            if (rowHasData) matchedRows++;
+            if (rowHasData) {
+              matchedRows++;
+              matchedAgentKeys.add(key);
+            }
           }
         });
 
-        return { parsedCells, updatedAgents, matchedRows };
+        const allIsos = Object.values(sections[0].rawDateColMap).sort();
+        const dateRangeLabel =
+          allIsos.length > 0 ? `${allIsos[0]} to ${allIsos[allIsos.length - 1]}` : '';
+
+        return {
+          parsedCells,
+          updatedAgents,
+          matchedRows,
+          uniqueMembersCount: matchedAgentKeys.size,
+          sectionsCount: sections.length,
+          dateRangeLabel
+        };
       }
 
-      function buildGoogleCsvUrl(sheetInput) {
+      function buildGoogleSheetFetchUrls(sheetInput) {
         const clean = String(sheetInput || '').trim();
-        if (!clean) return '';
+        if (!clean) return [];
         const idMatch = clean.match(/\/d\/([a-zA-Z0-9-_]+)/);
         const gidMatch = clean.match(/gid=(\d+)/);
         if (idMatch) {
           const sheetId = idMatch[1];
-          const gid = gidMatch ? gidMatch[1] : '0';
-          return `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`;
+          const gid = gidMatch ? gidMatch[1] : '973790513';
+          return [
+            `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`,
+            `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&gid=${gid}`
+          ];
         }
         if (/^[a-zA-Z0-9-_]{20,}$/.test(clean)) {
-          return `https://docs.google.com/spreadsheets/d/${clean}/export?format=csv&gid=0`;
+          return [
+            `https://docs.google.com/spreadsheets/d/${clean}/export?format=csv&gid=973790513`,
+            `https://docs.google.com/spreadsheets/d/${clean}/gviz/tq?tqx=out:csv&gid=973790513`
+          ];
         }
-        return clean;
+        return [clean];
       }
-
-      function getCellStyle(code, role, isDark) {
-        if (code === 'M' && role === 'C') {
-          return isDark
-            ? 'bg-amber-500/20 text-amber-300 border-amber-500/45'
-            : 'bg-amber-100 text-amber-800 border-amber-300';
-        }
-        if (code === 'M') {
-          return isDark
-            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-            : 'bg-emerald-50 text-emerald-700 border-emerald-300';
-        }
-        if (code === 'TR') {
-          return isDark
-            ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35'
-            : 'bg-cyan-50 text-cyan-700 border-cyan-300';
-        }
-        if (code === 'WO') {
-          return isDark
-            ? 'bg-slate-800/80 text-slate-300 border-slate-700'
-            : 'bg-slate-100 text-slate-700 border-slate-300';
-        }
-        if (code === 'PL' || code === 'SL') {
-          return isDark
-            ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
-            : 'bg-rose-50 text-rose-700 border-rose-300';
-        }
-        if (code === 'OH' || code === 'MH') {
-          return isDark
-            ? 'bg-purple-500/15 text-purple-300 border-purple-500/35'
-            : 'bg-purple-50 text-purple-700 border-purple-300';
-        }
-        return isDark
-          ? 'bg-slate-900/50 text-slate-600 border-slate-800'
-          : 'bg-slate-50 text-slate-400 border-slate-200';
-      }
-
-      // =========================================================================
-      // 3. V-CIP BRAND EMBLEM COMPONENT & FAVICON GENERATOR
-      // =========================================================================
-      function buildBrandLogoSvgDataUri(brandLogo) {
-        const text = (brandLogo?.text || 'V').slice(0, 3);
-        const color = brandLogo?.color || '#1e222a';
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="${color}" stroke="#475569" stroke-width="2"/><text x="32" y="40" text-anchor="middle" fill="#f8fafc" font-family="Inter,Arial,sans-serif" font-weight="900" font-size="26">${text}</text></svg>`;
-        return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-      }
-
-      function VcipBrandLogo({ brandLogo, size = 36 }) {
-        if (brandLogo?.imageUrl) {
-          return (
-            <img
-              src={brandLogo.imageUrl}
-              alt="Portal Logo"
-              style={{ width: size, height: size }}
-              className="rounded-full object-cover border border-slate-600 shadow-sm shrink-0"
-            />
-          );
-        }
-        if (brandLogo?.preset === 'badge') {
-          return (
-            <div
-              style={{ width: size, height: size, backgroundColor: brandLogo.color || '#1e222a' }}
-              className="rounded-full flex items-center justify-center text-white font-black text-sm border border-slate-600 shadow-sm shrink-0"
-            >
-              {(brandLogo.text || 'V').slice(0, 3)}
-            </div>
-          );
-        }
-        return (
-          <svg
-            width={size}
-            height={size}
-            viewBox="0 0 44 44"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="shrink-0"
-          >
-            <circle cx="22" cy="22" r="20" fill="#1e222a" stroke="#3b4252" strokeWidth="1.5" />
-            <path
-              d="M9 17C12 18.5 14 21 14 23.5C14 26 11.5 27.5 9.5 28.5"
-              stroke="#64748b"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-            <path
-              d="M13.5 19C15.5 20 17 21.8 17 23.5C17 25.2 15.5 26.5 13.5 27.2"
-              stroke="#94a3b8"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-            <path
-              d="M21 15L26.5 29L32 15H29.1L26.5 22.3L23.9 15H21Z"
-              fill="#f1f5f9"
-            />
-          </svg>
-        );
-      }
-
-      // =========================================================================
-      // 4. MAIN APPLICATION COMPONENT
-      // =========================================================================
+// ... existing code ... -->
       function App() {
         const saved = useMemo(() => {
           try {
-            ['vcip_roster_portal_state_v5', 'vcip_roster_portal_state_v6'].forEach((oldKey) => {
+            [
+              'vcip_roster_portal_state_v5',
+              'vcip_roster_portal_state_v6',
+              'vcip_roster_portal_state_v7'
+            ].forEach((oldKey) => {
               if (localStorage.getItem(oldKey)) localStorage.removeItem(oldKey);
             });
-            const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-            if (!raw) return null;
-            const parsed = JSON.parse(raw);
-            if (parsed && parsed.adminPasscode === 'VCIP@2026') {
-              delete parsed.adminPasscode;
+            const rawV9 = localStorage.getItem(LOCAL_STORAGE_KEY);
+            if (rawV9) {
+              const parsedV9 = JSON.parse(rawV9);
+              if (parsedV9 && parsedV9.adminPasscode === 'VCIP@2026') {
+                delete parsedV9.adminPasscode;
+              }
+              if (parsedV9 && parsedV9.sheetUrl === 'f61460cba48cc795a5be4b3507304fbf47bfd630') {
+                parsedV9.sheetUrl = DEFAULT_SHEET_URL;
+              }
+              return parsedV9;
             }
-            return parsed;
+            // Migrate settings from v8 while discarding corrupted cells from previous gviz syncs
+            const rawV8 = localStorage.getItem('vcip_roster_portal_state_v8');
+            if (rawV8) {
+              const parsedV8 = JSON.parse(rawV8);
+              localStorage.removeItem('vcip_roster_portal_state_v8');
+              const cleanSheetUrl =
+                parsedV8.sheetUrl &&
+                parsedV8.sheetUrl !== 'f61460cba48cc795a5be4b3507304fbf47bfd630'
+                  ? parsedV8.sheetUrl
+                  : DEFAULT_SHEET_URL;
+              return {
+                isDark: parsedV8.isDark,
+                agents: parsedV8.agents,
+                cells: {},
+                adminPasscode:
+                  parsedV8.adminPasscode && parsedV8.adminPasscode !== 'VCIP@2026'
+                    ? parsedV8.adminPasscode
+                    : DEFAULT_ADMIN_PASSCODE,
+                futurePasscode: parsedV8.futurePasscode || DEFAULT_FUTURE_PASSCODE,
+                requests: parsedV8.requests || [],
+                activityLogs: parsedV8.activityLogs || [],
+                minRequiredHC: parsedV8.minRequiredHC || 4,
+                brandLogo: parsedV8.brandLogo,
+                sheetUrl: cleanSheetUrl,
+                sheetAutoSync: false
+              };
+            }
+            return null;
           } catch (e) {
             return null;
           }
@@ -809,71 +898,28 @@
           return () => clearInterval(timer);
         }, []);
 
-        const todayIso = '2026-12-15';
+        const todayIso = istNow.iso || '2026-12-16';
         const DEFAULT_CURRENT_WEEK_ISO = '2026-12-14';
         const DEFAULT_NEXT_WEEK_ISO = '2026-12-21';
 
-        // Theme & Navigation State
-        const [isDark, setIsDark] = useState(saved?.isDark !== undefined ? saved.isDark : true);
-        const [activeTab, setActiveTab] = useState('overview');
-        const [toastMsg, setToastMsg] = useState('');
-        const showToast = useCallback((msg) => {
-          setToastMsg(msg);
-          setTimeout(() => {
-            setToastMsg((prev) => (prev === msg ? '' : prev));
-          }, 3600);
-        }, []);
-
-        // Admin / Editor Passcode Unlock State & Role Flags
-        const [unlockedRole, setUnlockedRole] = useState(() => {
-          try {
-            return sessionStorage.getItem('vcip_unlocked_role') || null;
-          } catch (e) {
-            return null;
-          }
-        });
-        const [showUnlockModal, setShowUnlockModal] = useState(false);
-        const [unlockPasscodeInput, setUnlockPasscodeInput] = useState('');
-        const [unlockErrorMsg, setUnlockErrorMsg] = useState('');
-
-        const isFullAdmin = unlockedRole === 'Admin';
-        const isFutureEditor = unlockedRole === 'FutureEditor';
-        const canEditRoster = isFullAdmin || isFutureEditor;
-        const isAgentViewOnlyMode = !canEditRoster;
-
-        // Core Roster Data State (with automatic duplicate agent cleanup)
-        const [agents, setAgents] = useState(() => {
-          const base = saved?.agents || DEFAULT_TEAM;
-          const seenIds = new Set();
-          const cleaned = [];
-          base.forEach((ag) => {
-            const idKey = (ag.empId || '').trim().toUpperCase();
-            if (idKey && seenIds.has(idKey)) return;
-            if (idKey) seenIds.add(idKey);
-            // Merge stray "Shivani" duplicate into "Shivani J" (RZP8221)
-            if (
-              normalizePersonName(ag.empName) === 'shivani' &&
-              base.some((other) => normalizePersonName(other.empName) === 'shivani j')
-            ) {
-              return;
-            }
-            cleaned.push(ag);
-          });
-          return cleaned.length > 0 ? cleaned : DEFAULT_TEAM;
-        });
+        const [isDark, setIsDark] = useState(saved?.isDark ?? true);
+        const [agents, setAgents] = useState(
+          Array.isArray(saved?.agents) && saved.agents.length > 0 ? saved.agents : DEFAULT_TEAM
+        );
         const [cells, setCells] = useState(() => ({
           ...DEFAULT_CELLS,
-          ...(saved?.cells || {})
+          ...(saved?.cells && typeof saved.cells === 'object' ? saved.cells : {})
         }));
-        const [adminPasscode, setAdminPasscode] = useState(() => {
-          const p = saved?.adminPasscode;
-          return p && p !== 'VCIP@2026' ? p : DEFAULT_ADMIN_PASSCODE;
-        });
+        const [adminPasscode, setAdminPasscode] = useState(
+          saved?.adminPasscode || DEFAULT_ADMIN_PASSCODE
+        );
         const [futurePasscode, setFuturePasscode] = useState(
           saved?.futurePasscode || DEFAULT_FUTURE_PASSCODE
         );
-        const [requests, setRequests] = useState(saved?.requests || []);
-        const [activityLogs, setActivityLogs] = useState(saved?.activityLogs || []);
+        const [requests, setRequests] = useState(Array.isArray(saved?.requests) ? saved.requests : []);
+        const [activityLogs, setActivityLogs] = useState(
+          Array.isArray(saved?.activityLogs) ? saved.activityLogs : []
+        );
         const [minRequiredHC, setMinRequiredHC] = useState(saved?.minRequiredHC || 4);
         const [brandLogo, setBrandLogo] = useState(
           saved?.brandLogo || {
@@ -883,71 +929,134 @@
             imageUrl: ''
           }
         );
+        const [sheetUrl, setSheetUrl] = useState(saved?.sheetUrl || DEFAULT_SHEET_URL);
+        const [sheetAutoSync, setSheetAutoSync] = useState(false);
+        const [isSyncingSheet, setIsSyncingSheet] = useState(false);
+        const [lastSheetSyncLabel, setLastSheetSyncLabel] = useState('Exact roster loaded');
 
-        // Agent View-Only Individual Report Selector (No email or passcode required)
-        const [viewOnlyAgentKey, setViewOnlyAgentKey] = useState(() => {
-          const list = saved?.agents || DEFAULT_TEAM;
-          return list.length > 0 ? getAgentKey(list[0]) : '';
+        // Passcode-only Role State (Admin, FutureEditor, or '' for Agent View-Only)
+        const [unlockedRole, setUnlockedRole] = useState(() => {
+          try {
+            return sessionStorage.getItem('vcip_unlocked_role') || '';
+          } catch (e) {
+            return '';
+          }
         });
+        useEffect(() => {
+          try {
+            if (unlockedRole) sessionStorage.setItem('vcip_unlocked_role', unlockedRole);
+            else sessionStorage.removeItem('vcip_unlocked_role');
+          } catch (e) {}
+        }, [unlockedRole]);
 
-        // Overview Week & Month Summary Table Controls
+        const [showUnlockModal, setShowUnlockModal] = useState(false);
+        const [unlockPasscodeInput, setUnlockPasscodeInput] = useState('');
+        const [unlockErrorMsg, setUnlockErrorMsg] = useState('');
+
+        const isFullAdmin = unlockedRole === 'Admin';
+        const isFutureEditor = unlockedRole === 'FutureEditor';
+        const canEditRoster = isFullAdmin || isFutureEditor;
+        const isAgentViewOnlyMode = !canEditRoster;
+
+        // Navigation & Date Selectors
+        const [activeTab, setActiveTab] = useState('overview');
+        const [selectedMonthIso, setSelectedMonthIso] = useState('2026-12');
         const [overviewWeekStartIso, setOverviewWeekStartIso] = useState(DEFAULT_CURRENT_WEEK_ISO);
         const [overviewMonthIso, setOverviewMonthIso] = useState('2026-12');
+        const [boardWeekStartIso, setBoardWeekStartIso] = useState(DEFAULT_CURRENT_WEEK_ISO);
 
-        // Roster & Daily Counts Month Controls
-        const [selectedMonthIso, setSelectedMonthIso] = useState('2026-12');
+        // Coming Weeks Auto-Generator State
+        const [planStartIso, setPlanStartIso] = useState(DEFAULT_NEXT_WEEK_ISO);
+        const [planWeeksCount, setPlanWeeksCount] = useState(2);
+        const [planWoRule, setPlanWoRule] = useState('rotate_2_wo');
+        const [planCheckerTarget, setPlanCheckerTarget] = useState(2);
+        const [planAvoidConsecutiveChecker, setPlanAvoidConsecutiveChecker] = useState(true);
+        const [planDraftCells, setPlanDraftCells] = useState({});
+        const [planDraftWeeksCount, setPlanDraftWeeksCount] = useState(2);
+
         const [rosterSearch, setRosterSearch] = useState('');
-        const [undoStack, setUndoStack] = useState([]);
+        const [viewOnlyAgentKey, setViewOnlyAgentKey] = useState('');
 
-        // Google Sheet / CSV Sync State
-        const [showSheetModal, setShowSheetModal] = useState(false);
-        const [sheetUrl, setSheetUrl] = useState(saved?.sheetUrl || DEFAULT_SHEET_URL);
-        const [sheetUrlInput, setSheetUrlInput] = useState(saved?.sheetUrl || DEFAULT_SHEET_URL);
-        const [sheetAutoSync, setSheetAutoSync] = useState(
-          saved?.sheetAutoSync !== undefined ? saved.sheetAutoSync : true
+        // Toast & Undo History
+        const [toastMsg, setToastMsg] = useState('');
+        const toastTimerRef = useRef(null);
+        const showToast = useCallback((msg) => {
+          setToastMsg(msg);
+          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = setTimeout(() => setToastMsg(''), 3400);
+        }, []);
+
+        const [undoStack, setUndoStack] = useState([]);
+        const pushUndoSnapshot = useCallback(() => {
+          setUndoStack((prev) => [
+            ...prev.slice(-9),
+            { agents: [...agents], cells: { ...cells } }
+          ]);
+        }, [agents, cells]);
+
+        const handleUndo = useCallback(() => {
+          setUndoStack((prev) => {
+            if (prev.length === 0) return prev;
+            const last = prev[prev.length - 1];
+            setAgents(last.agents);
+            setCells(last.cells);
+            showToast('Reverted last roster change!');
+            return prev.slice(0, -1);
+          });
+        }, [showToast]);
+
+        const hasLocalMutationRef = useRef(false);
+        const markMutated = useCallback(() => {
+          hasLocalMutationRef.current = true;
+        }, []);
+
+        const logActivity = useCallback(
+          (action, details) => {
+            const nowParts = getIstDateParts();
+            setActivityLogs((prev) => [
+              {
+                id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                action,
+                details,
+                time: `${nowParts.dateLabel} ${nowParts.timeStr}`
+              },
+              ...prev.slice(0, 49)
+            ]);
+          },
+          []
         );
+
+        // Modals State
+        const [showSheetModal, setShowSheetModal] = useState(false);
+        const [sheetUrlInput, setSheetUrlInput] = useState(sheetUrl);
         const [sheetPasteText, setSheetPasteText] = useState('');
-        const [isSyncingSheet, setIsSyncingSheet] = useState(false);
-        const [lastSheetSyncLabel, setLastSheetSyncLabel] = useState('Synced');
         const sheetFileInputRef = useRef(null);
 
-        // Team / Members & Inline Employee ID Editing State
-        const [editingEmpIdKey, setEditingEmpIdKey] = useState(null);
-        const [editingEmpIdVal, setEditingEmpIdVal] = useState('');
         const [showTeamModal, setShowTeamModal] = useState(false);
         const [newMemberName, setNewMemberName] = useState('');
         const [newMemberEmpId, setNewMemberEmpId] = useState('');
-        const [newMemberRole, setNewMemberRole] = useState('Admin');
+        const [newMemberRole, setNewMemberRole] = useState('Agent');
         const [bulkEmpIds, setBulkEmpIds] = useState({});
+        const [editingEmpIdKey, setEditingEmpIdKey] = useState('');
+        const [editingEmpIdVal, setEditingEmpIdVal] = useState('');
 
-        // Passcode Settings Modal State
         const [showAccessModal, setShowAccessModal] = useState(false);
-        const [draftAdminPasscode, setDraftAdminPasscode] = useState(() => {
-          const p = saved?.adminPasscode;
-          return p && p !== 'VCIP@2026' ? p : DEFAULT_ADMIN_PASSCODE;
-        });
-        const [draftFuturePasscode, setDraftFuturePasscode] = useState(
-          saved?.futurePasscode || DEFAULT_FUTURE_PASSCODE
-        );
+        const [draftAdminPasscode, setDraftAdminPasscode] = useState(adminPasscode);
+        const [draftFuturePasscode, setDraftFuturePasscode] = useState(futurePasscode);
 
-        // Swap Roster Modal State
         const [showSwapModal, setShowSwapModal] = useState(false);
         const [swapAgentA, setSwapAgentA] = useState('');
         const [swapAgentB, setSwapAgentB] = useState('');
         const [swapStartDate, setSwapStartDate] = useState(todayIso);
         const [swapEndDate, setSwapEndDate] = useState(todayIso);
 
-        // Customize Portal Logo Modal State
         const [showLogoModal, setShowLogoModal] = useState(false);
-        const [logoPresetDraft, setLogoPresetDraft] = useState(
-          brandLogo.preset || 'vcip_emblem'
-        );
+        const [logoPresetDraft, setLogoPresetDraft] = useState(brandLogo.preset || 'vcip_emblem');
         const [logoTextDraft, setLogoTextDraft] = useState(brandLogo.text || 'V');
         const [logoColorDraft, setLogoColorDraft] = useState(brandLogo.color || '#1e222a');
         const [logoImageUrlDraft, setLogoImageUrlDraft] = useState(brandLogo.imageUrl || '');
         const logoFileInputRef = useRef(null);
 
-        // Request Modal State (Week Off, PL, or Shift Swap)
         const [showRequestModal, setShowRequestModal] = useState(false);
         const [reqType, setReqType] = useState('WO');
         const [reqAgentKey, setReqAgentKey] = useState('');
@@ -955,153 +1064,6 @@
         const [reqStartDate, setReqStartDate] = useState(DEFAULT_NEXT_WEEK_ISO);
         const [reqEndDate, setReqEndDate] = useState(DEFAULT_NEXT_WEEK_ISO);
         const [reqReason, setReqReason] = useState('');
-
-        // Weekly Checker/Maker Planner State
-        const [boardWeekStartIso, setBoardWeekStartIso] = useState(DEFAULT_CURRENT_WEEK_ISO);
-        const [planStartIso, setPlanStartIso] = useState(DEFAULT_NEXT_WEEK_ISO);
-        const [planWeeksCount, setPlanWeeksCount] = useState(2);
-        const [planDraftWeeksCount, setPlanDraftWeeksCount] = useState(2);
-        const [planCheckerTarget, setPlanCheckerTarget] = useState(2);
-        const [planWoRule, setPlanWoRule] = useState('rotate_2_wo');
-        const [planAvoidConsecutiveChecker, setPlanAvoidConsecutiveChecker] = useState(true);
-        const [planDraftCells, setPlanDraftCells] = useState({});
-
-        // Cloud Sync Status
-        const [firestoreDisabled, setFirestoreDisabled] = useState(false);
-        const hasLocalMutationRef = useRef(false);
-
-        const markMutated = useCallback(() => {
-          hasLocalMutationRef.current = true;
-        }, []);
-
-        const logActivity = useCallback(
-          (action, details) => {
-            setActivityLogs((prev) => [
-              {
-                id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                time: `${istNow.timeStr} (${istNow.dayLabel})`,
-                actor: isFullAdmin ? 'Admin' : isFutureEditor ? 'Future Editor' : 'Agent',
-                action,
-                details
-              },
-              ...prev.slice(0, 79)
-            ]);
-          },
-          [istNow, isFullAdmin, isFutureEditor]
-        );
-
-        // Update dynamic browser favicon
-        useEffect(() => {
-          const linkEl = document.getElementById('dynamic-favicon');
-          if (linkEl) {
-            linkEl.href = brandLogo?.imageUrl || buildBrandLogoSvgDataUri(brandLogo);
-          }
-        }, [brandLogo]);
-
-        // Persist to LocalStorage & Firestore safely
-        useEffect(() => {
-          const payload = {
-            isDark,
-            agents,
-            cells,
-            adminPasscode,
-            futurePasscode,
-            requests,
-            activityLogs,
-            minRequiredHC,
-            brandLogo,
-            sheetUrl,
-            sheetAutoSync
-          };
-          try {
-            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(payload));
-          } catch (e) {
-            console.warn('LocalStorage write warning:', e);
-          }
-
-          if (db && !firestoreDisabled && hasLocalMutationRef.current) {
-            db.collection(FIRESTORE_COLLECTION)
-              .doc(FIRESTORE_DOC_ID)
-              .set(
-                {
-                  agents,
-                  cells,
-                  adminPasscode,
-                  futurePasscode,
-                  requests,
-                  activityLogs,
-                  minRequiredHC,
-                  brandLogo,
-                  updatedAt: Date.now()
-                },
-                { merge: true }
-              )
-              .catch((err) => {
-                if (err && err.code === 'permission-denied') {
-                  setFirestoreDisabled(true);
-                }
-              });
-          }
-        }, [
-          isDark,
-          agents,
-          cells,
-          adminPasscode,
-          futurePasscode,
-          requests,
-          activityLogs,
-          minRequiredHC,
-          brandLogo,
-          sheetUrl,
-          sheetAutoSync,
-          firestoreDisabled
-        ]);
-
-        // Safe Firestore Real-time Listener
-        useEffect(() => {
-          if (!db || firestoreDisabled) return;
-          let unsubscribe = null;
-          try {
-            unsubscribe = db
-              .collection(FIRESTORE_COLLECTION)
-              .doc(FIRESTORE_DOC_ID)
-              .onSnapshot(
-                (snap) => {
-                  if (!snap.exists || hasLocalMutationRef.current) return;
-                  const data = snap.data() || {};
-                  if (Array.isArray(data.agents) && data.agents.length > 0) {
-                    setAgents(data.agents);
-                  }
-                  if (data.cells && typeof data.cells === 'object') {
-                    setCells((prev) => ({ ...prev, ...data.cells }));
-                  }
-                  if (
-                    typeof data.adminPasscode === 'string' &&
-                    data.adminPasscode &&
-                    data.adminPasscode !== 'VCIP@2026'
-                  ) {
-                    setAdminPasscode(data.adminPasscode);
-                  }
-                  if (typeof data.futurePasscode === 'string' && data.futurePasscode) {
-                    setFuturePasscode(data.futurePasscode);
-                  }
-                  if (Array.isArray(data.requests)) {
-                    setRequests(data.requests);
-                  }
-                },
-                (err) => {
-                  if (err && err.code === 'permission-denied') {
-                    setFirestoreDisabled(true);
-                  }
-                }
-              );
-          } catch (e) {
-            setFirestoreDisabled(true);
-          }
-          return () => {
-            if (typeof unsubscribe === 'function') unsubscribe();
-          };
-        }, [firestoreDisabled]);
 
         const visibleAgents = agents;
 
@@ -1114,10 +1076,13 @@
           }
         }, [visibleAgents, viewOnlyAgentKey]);
 
+        const selectedViewOnlyAgent = useMemo(
+          () => visibleAgents.find((a) => getAgentKey(a) === viewOnlyAgentKey) || visibleAgents[0],
+          [visibleAgents, viewOnlyAgentKey]
+        );
+
         const getCell = useCallback(
-          (agentKey, iso) => {
-            return cells[`${agentKey}::${iso}`] || { code: '', role: '' };
-          },
+          (agentKey, iso) => cells[`${agentKey}::${iso}`] || { code: '', role: '' },
           [cells]
         );
 
@@ -1130,9 +1095,11 @@
           [isFullAdmin, isFutureEditor, todayIso]
         );
 
-        // =====================================================================
-        // 5. METRICS & SUMMARY CALCULATIONS
-        // =====================================================================
+        const selectedMonthDates = useMemo(
+          () => getMonthDates(selectedMonthIso),
+          [selectedMonthIso]
+        );
+
         const getDateBreakdown = useCallback(
           (iso) => {
             let hc = 0;
@@ -1140,45 +1107,32 @@
             let checker = 0;
             let tr = 0;
             let wo = 0;
-            let sl = 0;
             let pl = 0;
-            let mh = 0;
+            let sl = 0;
             let oh = 0;
+            let mh = 0;
             visibleAgents.forEach((ag) => {
               const c = getCell(getAgentKey(ag), iso);
-              if (isWorkingCode(c.code)) {
+              if (c.code === 'M') {
                 hc++;
-                if (c.code === 'TR') {
-                  tr++;
-                } else if (c.role === 'C') {
-                  checker++;
-                } else {
-                  maker++;
-                }
+                if (c.role === 'C') checker++;
+                else maker++;
+              } else if (c.code === 'TR') {
+                hc++;
+                tr++;
               } else if (c.code === 'WO') {
                 wo++;
-              } else if (c.code === 'SL') {
-                sl++;
               } else if (c.code === 'PL') {
                 pl++;
-              } else if (c.code === 'MH') {
-                mh++;
+              } else if (c.code === 'SL') {
+                sl++;
               } else if (c.code === 'OH') {
                 oh++;
+              } else if (c.code === 'MH') {
+                mh++;
               }
             });
-            return {
-              hc,
-              maker,
-              checker,
-              tr,
-              wo,
-              sl,
-              pl,
-              mh,
-              oh,
-              leaveTotal: sl + pl + mh + oh
-            };
+            return { iso, hc, maker, checker, tr, wo, pl, sl, oh, mh };
           },
           [visibleAgents, getCell]
         );
@@ -1191,21 +1145,12 @@
             checkers: b.checker,
             training: b.tr,
             wo: b.wo,
-            leave: b.leaveTotal
+            leave: b.pl + b.sl + b.oh + b.mh
           };
         }, [getDateBreakdown, todayIso]);
 
-        const selectedMonthDates = useMemo(
-          () => getMonthDates(selectedMonthIso),
-          [selectedMonthIso]
-        );
-
         const overviewWeekRows = useMemo(
-          () =>
-            getWeekDates(overviewWeekStartIso).map((iso) => ({
-              iso,
-              ...getDateBreakdown(iso)
-            })),
+          () => getWeekDates(overviewWeekStartIso).map((iso) => getDateBreakdown(iso)),
           [overviewWeekStartIso, getDateBreakdown]
         );
 
@@ -1228,11 +1173,7 @@
         );
 
         const overviewMonthRows = useMemo(
-          () =>
-            getMonthDates(overviewMonthIso).map((iso) => ({
-              iso,
-              ...getDateBreakdown(iso)
-            })),
+          () => getMonthDates(overviewMonthIso).map((iso) => getDateBreakdown(iso)),
           [overviewMonthIso, getDateBreakdown]
         );
 
@@ -1254,48 +1195,40 @@
           [overviewMonthRows]
         );
 
-        const selectedViewOnlyAgent = useMemo(
-          () =>
-            visibleAgents.find((a) => getAgentKey(a) === viewOnlyAgentKey) ||
-            visibleAgents[0] ||
-            null,
-          [visibleAgents, viewOnlyAgentKey]
-        );
-
         const agentIndividualStats = useMemo(() => {
-          if (!selectedViewOnlyAgent) {
+          const ag = selectedViewOnlyAgent;
+          if (!ag) {
             return {
               todayCell: { code: '', role: '' },
               overall: { working: 0, maker: 0, checker: 0, wo: 0, leave: 0 },
               monthRows: []
             };
           }
-          const k = getAgentKey(selectedViewOnlyAgent);
+          const k = getAgentKey(ag);
           const todayCell = getCell(k, todayIso);
           let working = 0;
           let maker = 0;
           let checker = 0;
           let wo = 0;
           let leave = 0;
-
           Object.entries(cells).forEach(([cellKey, val]) => {
             if (!cellKey.startsWith(`${k}::`) || !val) return;
-            if (isWorkingCode(val.code)) {
+            if (val.code === 'M') {
               working++;
-              if (val.code === 'M' && val.role === 'C') checker++;
-              else if (val.code === 'M') maker++;
+              if (val.role === 'C') checker++;
+              else maker++;
+            } else if (val.code === 'TR') {
+              working++;
             } else if (val.code === 'WO') {
               wo++;
             } else if (['PL', 'SL', 'OH', 'MH'].includes(val.code)) {
               leave++;
             }
           });
-
           const monthRows = selectedMonthDates.map((iso) => ({
             iso,
             cell: getCell(k, iso)
           }));
-
           return {
             todayCell,
             overall: { working, maker, checker, wo, leave },
@@ -1303,261 +1236,135 @@
           };
         }, [selectedViewOnlyAgent, getCell, todayIso, cells, selectedMonthDates]);
 
-        const pushUndoSnapshot = useCallback(() => {
-          setUndoStack((prev) => [{ ...cells }, ...prev.slice(0, 14)]);
-        }, [cells]);
-
         const handleUnlockSubmit = (e) => {
           e.preventDefault();
           const entered = unlockPasscodeInput.trim();
-          if (entered === adminPasscode || entered === DEFAULT_ADMIN_PASSCODE) {
+          if (entered === adminPasscode) {
             setUnlockedRole('Admin');
-            try {
-              sessionStorage.setItem('vcip_unlocked_role', 'Admin');
-            } catch (err) {}
             setShowUnlockModal(false);
             setUnlockPasscodeInput('');
             setUnlockErrorMsg('');
-            logActivity('Admin Unlocked', 'Unlocked Full Admin Edit Mode');
             showToast('Unlocked Full Admin Edit Mode!');
-          } else if (entered === futurePasscode || entered === DEFAULT_FUTURE_PASSCODE) {
+          } else if (entered === futurePasscode) {
             setUnlockedRole('FutureEditor');
-            try {
-              sessionStorage.setItem('vcip_unlocked_role', 'FutureEditor');
-            } catch (err) {}
             setShowUnlockModal(false);
             setUnlockPasscodeInput('');
             setUnlockErrorMsg('');
-            logActivity('Future Editor Unlocked', 'Unlocked Future Editor Mode');
-            showToast('Unlocked Future Editor Mode (Today & Future Dates)!');
+            showToast('Unlocked Future Editor Mode!');
           } else {
-            setUnlockErrorMsg('Invalid passcode. Please enter the Admin or Editor passcode.');
+            setUnlockErrorMsg('Incorrect passcode. Please check and try again.');
           }
         };
 
-        // Multi-Week Coming Roster Auto-Generator (2 Week Offs per Week + Balanced Checker/Maker)
-        const handleGenerateNextWeekDraft = (applyImmediately = false) => {
-          const weeksToBuild = Math.max(1, Math.min(6, Number(planWeeksCount) || 1));
-          const draft = {};
-          const n = visibleAgents.length;
-          if (n === 0) return;
-
-          const checkerCount = {};
-          visibleAgents.forEach((ag) => {
-            checkerCount[getAgentKey(ag)] = 0;
-          });
-
-          for (let w = 0; w < weeksToBuild; w++) {
-            const weekMonday = addDaysIso(planStartIso, w * 7);
-            const weekDates = getWeekDates(weekMonday);
-
-            // Step 1: Assign 2 Week Offs per agent for this week
-            const woMap = {};
-            visibleAgents.forEach((ag) => {
-              woMap[getAgentKey(ag)] = new Set();
-            });
-
-            if (planWoRule === 'rotate_2_wo') {
-              // 2 consecutive rotating Week Offs per week (shifts forward every week)
-              visibleAgents.forEach((ag, idx) => {
-                const k = getAgentKey(ag);
-                // First preserve any approved WO requests in this week
-                requests.forEach((req) => {
-                  if (req.status === 'Approved' && req.agentKey === k && req.type === 'WO') {
-                    getDateRangeIsos(req.startDate, req.endDate).forEach((iso) => {
-                      if (weekDates.includes(iso) && woMap[k].size < 2) {
-                        woMap[k].add(iso);
-                      }
-                    });
-                  }
-                });
-
-                const startDayIdx = (idx * 2 + w * 2) % 7;
-                const candidateIndices = [
-                  startDayIdx,
-                  (startDayIdx + 1) % 7,
-                  (startDayIdx + 2) % 7,
-                  (startDayIdx + 3) % 7,
-                  (startDayIdx + 4) % 7,
-                  (startDayIdx + 5) % 7,
-                  (startDayIdx + 6) % 7
-                ];
-                for (let ci = 0; ci < candidateIndices.length && woMap[k].size < 2; ci++) {
-                  woMap[k].add(weekDates[candidateIndices[ci]]);
-                }
-              });
-            } else if (planWoRule === 'split_2_wo') {
-              // 2 split (non-consecutive) rotating Week Offs per week
-              visibleAgents.forEach((ag, idx) => {
-                const k = getAgentKey(ag);
-                const d1 = (idx + w * 2) % 7;
-                const d2 = (idx + w * 2 + 3) % 7;
-                woMap[k].add(weekDates[d1]);
-                woMap[k].add(weekDates[d2]);
-              });
-            } else if (planWoRule === 'keep_existing_wo') {
-              visibleAgents.forEach((ag) => {
-                const k = getAgentKey(ag);
-                weekDates.forEach((iso) => {
-                  if (getCell(k, iso).code === 'WO') woMap[k].add(iso);
-                });
-              });
-            }
-
-            // Step 2: Assign Makers (M) & balanced Checkers (C) on all working days
-            weekDates.forEach((iso, dayIdx) => {
-              const workingKeys = visibleAgents
-                .map((ag) => getAgentKey(ag))
-                .filter((k) => !woMap[k].has(iso));
-
-              const sortedForChecker = [...workingKeys].sort((a, b) => {
-                const prevIso = addDaysIso(iso, -1);
-                const prevA =
-                  draft[`${a}::${prevIso}`]?.role === 'C' ||
-                  (!draft[`${a}::${prevIso}`] && getCell(a, prevIso).role === 'C');
-                const prevB =
-                  draft[`${b}::${prevIso}`]?.role === 'C' ||
-                  (!draft[`${b}::${prevIso}`] && getCell(b, prevIso).role === 'C');
-                if (planAvoidConsecutiveChecker && prevA !== prevB) {
-                  return prevA ? 1 : -1;
-                }
-                return (checkerCount[a] || 0) - (checkerCount[b] || 0);
-              });
-
-              const chosenCheckers = new Set(sortedForChecker.slice(0, planCheckerTarget));
-
-              visibleAgents.forEach((ag) => {
-                const k = getAgentKey(ag);
-                if (woMap[k].has(iso)) {
-                  draft[`${k}::${iso}`] = { code: 'WO', role: '' };
-                } else if (chosenCheckers.has(k)) {
-                  draft[`${k}::${iso}`] = { code: 'M', role: 'C' };
-                  checkerCount[k] = (checkerCount[k] || 0) + 1;
-                } else {
-                  draft[`${k}::${iso}`] = { code: 'M', role: '' };
-                }
-              });
-            });
-          }
-
-          if (applyImmediately) {
-            pushUndoSnapshot();
-            markMutated();
-            setCells((prev) => ({ ...prev, ...draft }));
-            setBoardWeekStartIso(planStartIso);
-            setSelectedMonthIso(planStartIso.slice(0, 7));
-            setPlanDraftCells({});
-            logActivity(
-              'Auto-Generated Coming Weeks',
-              `Generated & applied ${weeksToBuild} week(s) starting ${planStartIso} with 2 WOs/week`
-            );
-            showToast(
-              `Generated & applied ${weeksToBuild} coming week(s) starting ${formatShortDate(
-                planStartIso
-              )} with 2 Week Offs each!`
-            );
-            return;
-          }
-
-          setPlanDraftWeeksCount(weeksToBuild);
-          setPlanDraftCells(draft);
-          showToast(
-            `Preview ready: ${weeksToBuild} coming week(s) starting ${formatShortDate(
-              planStartIso
-            )} with 2 Week Offs/week!`
-          );
-        };
-
-        const handleApplyDraftToRoster = () => {
-          if (Object.keys(planDraftCells).length === 0) return;
-          pushUndoSnapshot();
-          markMutated();
-          setCells((prev) => ({ ...prev, ...planDraftCells }));
-          setBoardWeekStartIso(planStartIso);
-          setSelectedMonthIso(planStartIso.slice(0, 7));
-          setPlanDraftCells({});
-          logActivity(
-            'Applied Weekly Plan',
-            `Published ${planDraftWeeksCount} week(s) starting ${planStartIso}`
-          );
-          showToast(
-            `Published ${planDraftWeeksCount} coming week(s) with 2 Week Offs to the live roster!`
-          );
-        };
-
-        const handleLockPortal = () => {
-          setUnlockedRole(null);
+        // Persist to LocalStorage & Favicon
+        useEffect(() => {
           try {
-            sessionStorage.removeItem('vcip_unlocked_role');
-          } catch (err) {}
-          setActiveTab('overview');
-          showToast('Switched to Agent View-Only Mode.');
-        };
-
-        const handleUndo = () => {
-          if (undoStack.length === 0) return;
-          const [latest, ...rest] = undoStack;
-          markMutated();
-          setCells(latest);
-          setUndoStack(rest);
-          logActivity('Undo Roster Edit', 'Reverted last roster change');
-          showToast('Reverted last change.');
-        };
-
-        const handleUpdateCell = (agentKey, iso, newCode, newRole) => {
-          if (!canEditDate(iso)) {
-            showToast('You do not have permission to edit past dates.');
-            return;
-          }
-          pushUndoSnapshot();
-          markMutated();
-          setCells((prev) => {
-            const next = { ...prev };
-            if (!newCode) {
-              delete next[`${agentKey}::${iso}`];
-            } else {
-              next[`${agentKey}::${iso}`] = {
-                code: newCode,
-                role: isWorkingCode(newCode) ? newRole || '' : ''
-              };
+            const fav = document.getElementById('dynamic-favicon');
+            if (fav) {
+              fav.setAttribute('href', buildBrandLogoSvgDataUri(brandLogo));
             }
-            return next;
-          });
-        };
+          } catch (e) {}
+
+          try {
+            localStorage.setItem(
+              LOCAL_STORAGE_KEY,
+              JSON.stringify({
+                isDark,
+                agents,
+                cells,
+                adminPasscode,
+                futurePasscode,
+                requests,
+                activityLogs,
+                minRequiredHC,
+                brandLogo,
+                sheetUrl,
+                sheetAutoSync
+              })
+            );
+          } catch (e) {}
+        }, [
+          isDark,
+          agents,
+          cells,
+          adminPasscode,
+          futurePasscode,
+          requests,
+          activityLogs,
+          minRequiredHC,
+          brandLogo,
+          sheetUrl,
+          sheetAutoSync
+        ]);
 
         const handleSyncGoogleSheet = useCallback(
           async (silent = false) => {
+            if (!canEditRoster) return;
             const targetUrl = sheetUrl.trim();
             if (!targetUrl) {
               if (!silent) showToast('Enter a Google Sheet URL first.');
               return;
             }
-            const csvUrl = buildGoogleCsvUrl(targetUrl);
+            const candidateUrls = buildGoogleSheetFetchUrls(targetUrl);
             setIsSyncingSheet(true);
             try {
-              const res = await fetch(csvUrl, { cache: 'no-store' });
-              if (!res.ok) {
-                throw new Error(`HTTP ${res.status}`);
+              let csvText = '';
+              let lastErr = null;
+              for (const url of candidateUrls) {
+                try {
+                  const res = await fetch(url, { cache: 'no-store' });
+                  if (!res.ok) {
+                    lastErr = new Error(`HTTP ${res.status}`);
+                    continue;
+                  }
+                  const txt = await res.text();
+                  if (txt.trim().startsWith('<!DOCTYPE html')) {
+                    lastErr = new Error(
+                      'Sheet is private. Set Share → Anyone with the link (Viewer).'
+                    );
+                    continue;
+                  }
+                  csvText = txt;
+                  break;
+                } catch (fetchErr) {
+                  lastErr = fetchErr;
+                }
               }
-              const text = await res.text();
-              if (text.trim().startsWith('<!DOCTYPE html')) {
-                throw new Error('Sheet is private. Set Share → Anyone with the link (Viewer).');
+
+              if (!csvText) {
+                throw (
+                  lastErr ||
+                  new Error('Could not reach Google Sheet. Ensure Share is set to Anyone with link.')
+                );
               }
-              const { parsedCells, updatedAgents, matchedRows } = parseSpreadsheetText(
-                text,
-                agents,
-                selectedMonthIso
-              );
+
+              const {
+                parsedCells,
+                updatedAgents,
+                matchedRows,
+                uniqueMembersCount,
+                sectionsCount,
+                dateRangeLabel
+              } = parseSpreadsheetText(csvText, agents, selectedMonthIso);
               if (matchedRows === 0) {
                 throw new Error('No matching roster rows found in sheet.');
               }
               markMutated();
               setAgents(updatedAgents);
               setCells((prev) => ({ ...prev, ...parsedCells }));
-              setLastSheetSyncLabel(`Synced ${getIstDateParts().timeStr}`);
+              setLastSheetSyncLabel(
+                `Synced ${uniqueMembersCount} members (${sectionsCount} table${
+                  sectionsCount > 1 ? 's' : ''
+                }) at ${getIstDateParts().timeStr}`
+              );
               if (!silent) {
-                logActivity('Synced Google Sheet', `Imported ${matchedRows} member rows`);
-                showToast(`Synced ${matchedRows} member rows (including Shivani) from Google Sheet!`);
+                logActivity(
+                  'Synced Google Sheet',
+                  `Imported ${uniqueMembersCount} members (${dateRangeLabel})`
+                );
+                showToast(
+                  `Synced ${uniqueMembersCount} team members (${dateRangeLabel}) from Google Sheet!`
+                );
               }
             } catch (err) {
               if (!silent) {
@@ -1567,698 +1374,843 @@
               setIsSyncingSheet(false);
             }
           },
-          [sheetUrl, agents, selectedMonthIso, markMutated, logActivity, showToast]
+          [canEditRoster, sheetUrl, agents, selectedMonthIso, markMutated, logActivity, showToast]
         );
 
-        // Auto-sync Google Sheet every 30s when enabled (pauses automatically after manual edits)
         useEffect(() => {
-          if (!sheetAutoSync || !sheetUrl) return;
-          const interval = setInterval(() => {
-            if (!hasLocalMutationRef.current) {
-              handleSyncGoogleSheet(true);
-            }
+          if (!sheetAutoSync || !canEditRoster) return;
+          const id = setInterval(() => {
+            handleSyncGoogleSheet(true);
           }, 30000);
-          return () => clearInterval(interval);
-        }, [sheetAutoSync, sheetUrl, handleSyncGoogleSheet]);
+          return () => clearInterval(id);
+        }, [sheetAutoSync, canEditRoster, handleSyncGoogleSheet]);
+
+        const handleImportPastedSheet = (e) => {
+          e.preventDefault();
+          try {
+            const {
+              parsedCells,
+              updatedAgents,
+              matchedRows,
+              uniqueMembersCount,
+              sectionsCount,
+              dateRangeLabel
+            } = parseSpreadsheetText(sheetPasteText, agents, selectedMonthIso);
+            if (matchedRows === 0) {
+              showToast('No matching agent rows found in pasted text.');
+              return;
+            }
+            pushUndoSnapshot();
+            markMutated();
+            setAgents(updatedAgents);
+            setCells((prev) => ({ ...prev, ...parsedCells }));
+            setLastSheetSyncLabel(
+              `Imported ${uniqueMembersCount} members (${sectionsCount} table${
+                sectionsCount > 1 ? 's' : ''
+              }) at ${getIstDateParts().timeStr}`
+            );
+            setSheetPasteText('');
+            setShowSheetModal(false);
+            logActivity(
+              'Imported Pasted Roster',
+              `Updated ${uniqueMembersCount} members (${dateRangeLabel})`
+            );
+            showToast(
+              `Imported ${uniqueMembersCount} team members (${dateRangeLabel}) successfully!`
+            );
+          } catch (err) {
+            showToast(err.message || 'Could not parse pasted spreadsheet data.');
+          }
+        };
 
         const handleSheetFileUpload = (e) => {
-          const file = e.target.files && e.target.files[0];
+          const file = e.target.files?.[0];
           if (!file) return;
           const reader = new FileReader();
-          reader.onload = (ev) => {
+          reader.onload = () => {
             try {
-              const text = String(ev.target?.result || '');
-              const { parsedCells, updatedAgents, matchedRows } = parseSpreadsheetText(
-                text,
-                agents,
-                selectedMonthIso
-              );
+              const text = String(reader.result || '');
+              const {
+                parsedCells,
+                updatedAgents,
+                matchedRows,
+                uniqueMembersCount,
+                sectionsCount,
+                dateRangeLabel
+              } = parseSpreadsheetText(text, agents, selectedMonthIso);
+              if (matchedRows === 0) {
+                showToast('No matching agent rows found in uploaded file.');
+                return;
+              }
               pushUndoSnapshot();
               markMutated();
               setAgents(updatedAgents);
               setCells((prev) => ({ ...prev, ...parsedCells }));
+              setLastSheetSyncLabel(
+                `Uploaded ${file.name} (${uniqueMembersCount} members, ${sectionsCount} table${
+                  sectionsCount > 1 ? 's' : ''
+                })`
+              );
               setShowSheetModal(false);
-              logActivity('Uploaded Sheet File', `${file.name} (${matchedRows} rows)`);
-              showToast(`Imported ${matchedRows} rows from ${file.name}!`);
+              logActivity(
+                'Uploaded Roster File',
+                `Loaded ${file.name} (${uniqueMembersCount} members, ${dateRangeLabel})`
+              );
+              showToast(`Uploaded ${file.name} (${uniqueMembersCount} members)!`);
             } catch (err) {
-              showToast(err.message || 'Failed to parse uploaded file.');
+              showToast(err.message || 'Could not parse uploaded CSV/TSV file.');
             }
           };
           reader.readAsText(file);
           e.target.value = '';
         };
 
-        const handleImportPastedSheet = (e) => {
-          e.preventDefault();
-          try {
-            const { parsedCells, updatedAgents, matchedRows } = parseSpreadsheetText(
-              sheetPasteText,
-              agents,
-              selectedMonthIso
-            );
-            pushUndoSnapshot();
-            markMutated();
-            setAgents(updatedAgents);
-            setCells((prev) => ({ ...prev, ...parsedCells }));
-            setSheetPasteText('');
-            setShowSheetModal(false);
-            logActivity('Imported Pasted Sheet Data', `Updated ${matchedRows} member rows`);
-            showToast(`Imported ${matchedRows} rows from pasted sheet data!`);
-          } catch (err) {
-            showToast(err.message || 'Could not parse pasted sheet text.');
-          }
-        };
-
-        const handleDownloadSheet = (delimiter = ',') => {
-          const dates = selectedMonthDates;
-          const header = ['Emp ID', 'Team Member', ...dates.map((iso) => formatShortDate(iso))];
-          const rows = visibleAgents.map((ag) => {
+        const handleDownloadSheet = (sep = ',') => {
+          const header = ['Emp ID', 'Emp Name', 'Email', ...selectedMonthDates];
+          const lines = [header.join(sep)];
+          visibleAgents.forEach((ag) => {
             const k = getAgentKey(ag);
-            const vals = dates.map((iso) => {
+            const rowVals = [ag.empId || '', ag.empName || '', ag.email || ''];
+            selectedMonthDates.forEach((iso) => {
               const c = getCell(k, iso);
-              if (!c.code) return '';
-              return c.code === 'M' && c.role === 'C' ? 'C' : c.code;
+              if (!c.code) rowVals.push('');
+              else if (c.code === 'M' && c.role === 'C') rowVals.push('Checker');
+              else if (c.code === 'M') rowVals.push('Maker');
+              else rowVals.push(c.code);
             });
-            return [ag.empId || '', ag.empName || '', ...vals];
+            lines.push(rowVals.join(sep));
           });
-          const content = [header, ...rows]
-            .map((r) =>
-              r
-                .map((cell) => {
-                  const str = String(cell ?? '');
-                  return delimiter === ',' && (str.includes(',') || str.includes('"'))
-                    ? `"${str.replace(/"/g, '""')}"`
-                    : str;
-                })
-                .join(delimiter)
-            )
-            .join('\n');
-
-          const blob = new Blob([content], {
-            type: delimiter === ',' ? 'text/csv;charset=utf-8;' : 'text/tab-separated-values;charset=utf-8;'
+          const blob = new Blob([lines.join('\n')], {
+            type: sep === '\t' ? 'text/tab-separated-values' : 'text/csv'
           });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `VCIP_Roster_${selectedMonthIso}.${delimiter === ',' ? 'csv' : 'tsv'}`;
+          a.download = `VCIP_Roster_${selectedMonthIso}.${sep === '\t' ? 'tsv' : 'csv'}`;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
           URL.revokeObjectURL(url);
-          showToast(`Downloaded ${selectedMonthIso} ${delimiter === ',' ? 'CSV' : 'TSV'} sheet!`);
+          showToast(`Exported ${selectedMonthIso} roster (${sep === '\t' ? 'TSV' : 'CSV'})!`);
         };
 
-        const handleAddTeamMember = (e) => {
-          e.preventDefault();
-          const name = newMemberName.trim();
-          const empId = (
-            newMemberEmpId.trim() || `RZP${Math.floor(1000 + Math.random() * 8999)}`
-          ).toUpperCase();
-          const role = newMemberRole === 'Admin' ? 'Admin' : 'Agent';
-          if (!name) return;
-          const candidateKey = name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-          if (agents.some((ag) => getAgentKey(ag) === candidateKey)) {
-            showToast(`${name} is already in the team list.`);
+        const handleUpdateCell = (agentKey, iso, newCode, newRole = '') => {
+          if (!canEditDate(iso)) {
+            showToast('You only have permission to edit today and future dates.');
             return;
           }
+          pushUndoSnapshot();
           markMutated();
-          setAgents((prev) => [...prev, { empName: name, empId, role }]);
-          setBulkEmpIds((prev) => ({ ...prev, [candidateKey]: empId }));
-          setNewMemberName('');
-          setNewMemberEmpId('');
-          logActivity(`Added ${role}`, `${name} (${empId})`);
-          showToast(`Added ${role}: ${name} (${empId})!`);
-        };
-
-        const handleToggleMemberRole = (agentObj) => {
-          if (!isFullAdmin) return;
-          const k = getAgentKey(agentObj);
-          const nextRole = agentObj.role === 'Admin' ? 'Agent' : 'Admin';
-          markMutated();
-          setAgents((prev) =>
-            prev.map((item) => (getAgentKey(item) === k ? { ...item, role: nextRole } : item))
-          );
-          logActivity('Changed Member Role', `${agentObj.empName} → ${nextRole}`);
-          showToast(
-            `${agentObj.empName} is now ${nextRole === 'Admin' ? 'an Admin' : 'Agent (View-Only)'}.`
-          );
-        };
-
-        const handleRemoveTeamMember = (agentObj) => {
-          if (!isFullAdmin) return;
-          if (agents.length <= 1) {
-            showToast('At least one member must remain on the roster.');
-            return;
-          }
-          const k = getAgentKey(agentObj);
-          markMutated();
-          setAgents((prev) => prev.filter((item) => getAgentKey(item) !== k));
-          logActivity('Removed Member', `${agentObj.empName} (${agentObj.empId})`);
-          showToast(`Removed ${agentObj.empName} from roster.`);
-        };
-
-        const handleSaveBulkEmpIds = () => {
-          markMutated();
-          setAgents((prev) =>
-            prev.map((ag) => {
-              const k = getAgentKey(ag);
-              const updatedId = (bulkEmpIds[k] || ag.empId || '').trim().toUpperCase();
-              return { ...ag, empId: updatedId || ag.empId };
-            })
-          );
-          setShowTeamModal(false);
-          logActivity('Updated Employee IDs', 'Saved updated Employee IDs');
-          showToast('Saved Employee IDs!');
-        };
-
-        const handleSaveSingleEmpId = (agentObj) => {
-          const k = getAgentKey(agentObj);
-          const nextId = editingEmpIdVal.trim().toUpperCase();
-          if (nextId) {
-            markMutated();
-            setAgents((prev) =>
-              prev.map((ag) => (getAgentKey(ag) === k ? { ...ag, empId: nextId } : ag))
-            );
-            logActivity('Edited Employee ID', `${agentObj.empName} → ${nextId}`);
-          }
-          setEditingEmpIdKey(null);
-          setEditingEmpIdVal('');
-        };
-
-        const handleSavePasscodes = (e) => {
-          e.preventDefault();
-          const nextAdmin = draftAdminPasscode.trim();
-          const nextFuture = draftFuturePasscode.trim();
-          if (!nextAdmin || !nextFuture) {
-            showToast('Passcodes cannot be empty.');
-            return;
-          }
-          markMutated();
-          setAdminPasscode(nextAdmin);
-          setFuturePasscode(nextFuture);
-          setShowAccessModal(false);
-          logActivity('Updated Passcodes', 'Updated Admin / Future Editor passcodes');
-          showToast('Saved Admin & Editor passcodes!');
-        };
-
-        const handleResetSavedPasscode = () => {
-          markMutated();
-          setAdminPasscode(DEFAULT_ADMIN_PASSCODE);
-          setDraftAdminPasscode(DEFAULT_ADMIN_PASSCODE);
-          logActivity('Reset Admin Passcode', `Reset Admin passcode to ${DEFAULT_ADMIN_PASSCODE}`);
-          showToast(
-            `Old saved passcode removed! Active Admin passcode is now ${DEFAULT_ADMIN_PASSCODE}.`
-          );
+          setCells((prev) => {
+            const next = { ...prev };
+            const cellKey = `${agentKey}::${iso}`;
+            if (!newCode) {
+              delete next[cellKey];
+            } else {
+              next[cellKey] = { code: newCode, role: newCode === 'M' ? newRole : '' };
+            }
+            return next;
+          });
         };
 
         const handleExecuteSwap = (e) => {
           e.preventDefault();
           if (!swapAgentA || !swapAgentB || swapAgentA === swapAgentB) {
-            showToast('Please choose two different agents to swap.');
+            showToast('Please choose two different team members.');
             return;
           }
-          const dates = getDateRangeIsos(swapStartDate, swapEndDate);
-          if (dates.length === 0) return;
+          const dates = getDatesBetween(swapStartDate, swapEndDate);
+          if (dates.length === 0) {
+            showToast('Invalid date range for shift swap.');
+            return;
+          }
           pushUndoSnapshot();
           markMutated();
           setCells((prev) => {
             const next = { ...prev };
             dates.forEach((iso) => {
               if (!canEditDate(iso)) return;
-              const cellA = next[`${swapAgentA}::${iso}`];
-              const cellB = next[`${swapAgentB}::${iso}`];
-              if (cellB) next[`${swapAgentA}::${iso}`] = { ...cellB };
-              else delete next[`${swapAgentA}::${iso}`];
-
-              if (cellA) next[`${swapAgentB}::${iso}`] = { ...cellA };
-              else delete next[`${swapAgentB}::${iso}`];
+              const kA = `${swapAgentA}::${iso}`;
+              const kB = `${swapAgentB}::${iso}`;
+              const valA = next[kA] ? { ...next[kA] } : null;
+              const valB = next[kB] ? { ...next[kB] } : null;
+              if (valB) next[kA] = valB;
+              else delete next[kA];
+              if (valA) next[kB] = valA;
+              else delete next[kB];
             });
             return next;
           });
           setShowSwapModal(false);
-          logActivity('Swapped Shifts', `${swapAgentA} ↔ ${swapAgentB} (${swapStartDate} to ${swapEndDate})`);
-          showToast('Swapped shifts between selected agents!');
-        };
-
-        const handleLogoFileUpload = (e) => {
-          const file = e.target.files && e.target.files[0];
-          if (!file) return;
-          const reader = new FileReader();
-          reader.onload = (ev) => {
-            setLogoImageUrlDraft(String(ev.target?.result || ''));
-            setLogoPresetDraft('image');
-          };
-          reader.readAsDataURL(file);
-        };
-
-        const handleSaveBrandLogo = () => {
-          markMutated();
-          setBrandLogo({
-            preset: logoPresetDraft,
-            text: (logoTextDraft || 'V').toUpperCase(),
-            color: logoColorDraft || '#1e222a',
-            imageUrl: logoPresetDraft === 'image' ? logoImageUrlDraft : ''
-          });
-          setShowLogoModal(false);
-          logActivity('Updated Link Logo', 'Updated portal emblem and browser favicon');
-          showToast('Saved Link Logo!');
+          logActivity('Swapped Shifts', `Swapped shifts from ${swapStartDate} to ${swapEndDate}`);
+          showToast(`Swapped shifts across ${dates.length} day(s)!`);
         };
 
         const handleSubmitWeekOffRequest = (e) => {
           e.preventDefault();
-          const activeReqKey =
+          const targetAgentKey =
             isAgentViewOnlyMode && viewOnlyAgentKey ? viewOnlyAgentKey : reqAgentKey;
-          const ag = visibleAgents.find((a) => getAgentKey(a) === activeReqKey);
+          const ag = agents.find((a) => getAgentKey(a) === targetAgentKey);
           if (!ag) {
-            showToast('Please select a valid agent.');
+            showToast('Select a valid requesting teammate.');
             return;
           }
-          if (reqType === 'SWAP' && (!reqSwapWithKey || reqSwapWithKey === activeReqKey)) {
-            showToast('Please select a teammate to swap shifts with.');
-            return;
+          let swapPartner = null;
+          if (reqType === 'SWAP') {
+            swapPartner = agents.find((a) => getAgentKey(a) === reqSwapWithKey);
+            if (!swapPartner || getAgentKey(swapPartner) === targetAgentKey) {
+              showToast('Please select a different teammate to swap with.');
+              return;
+            }
           }
-          const swapTarget =
-            reqType === 'SWAP'
-              ? visibleAgents.find((a) => getAgentKey(a) === reqSwapWithKey)
-              : null;
-
+          markMutated();
           const newReq = {
             id: `req_${Date.now()}`,
             type: reqType,
-            agentKey: activeReqKey,
+            agentKey: targetAgentKey,
             empName: ag.empName,
-            empId: ag.empId,
-            swapWithKey: reqType === 'SWAP' ? reqSwapWithKey : '',
-            swapWithName: swapTarget ? swapTarget.empName : '',
-            swapWithEmpId: swapTarget ? swapTarget.empId : '',
+            empId: ag.empId || '',
+            swapWithKey: swapPartner ? getAgentKey(swapPartner) : '',
+            swapWithName: swapPartner ? swapPartner.empName : '',
+            swapWithEmpId: swapPartner ? swapPartner.empId || '' : '',
             startDate: reqStartDate,
-            endDate: reqEndDate >= reqStartDate ? reqEndDate : reqStartDate,
+            endDate: reqEndDate,
             reason: reqReason.trim(),
             status: 'Pending',
-            createdAt: `${istNow.timeStr} (${istNow.dayLabel})`
+            createdAt: `${istNow.dateLabel} ${istNow.timeStr}`
           };
-
-          markMutated();
           setRequests((prev) => [newReq, ...prev]);
           setReqReason('');
           setShowRequestModal(false);
           logActivity(
             `Submitted ${reqType} Request`,
-            `${ag.empName} (${newReq.startDate} to ${newReq.endDate})`
+            `${ag.empName} (${reqStartDate} to ${reqEndDate})`
           );
-          showToast('Request submitted for Admin approval!');
+          showToast('Request submitted successfully!');
         };
 
-        const handleApproveRequest = (reqObj) => {
+        const handleApproveRequest = (req) => {
           if (!isFullAdmin) return;
-          const dates = getDateRangeIsos(reqObj.startDate, reqObj.endDate);
+          const dates = getDatesBetween(req.startDate, req.endDate);
           pushUndoSnapshot();
           markMutated();
-          setCells((prev) => {
-            const next = { ...prev };
-            dates.forEach((iso) => {
-              if (reqObj.type === 'WO') {
-                next[`${reqObj.agentKey}::${iso}`] = { code: 'WO', role: '' };
-              } else if (reqObj.type === 'PL') {
-                next[`${reqObj.agentKey}::${iso}`] = { code: 'PL', role: '' };
-              } else if (reqObj.type === 'SWAP' && reqObj.swapWithKey) {
-                const cellA = next[`${reqObj.agentKey}::${iso}`];
-                const cellB = next[`${reqObj.swapWithKey}::${iso}`];
-                if (cellB) next[`${reqObj.agentKey}::${iso}`] = { ...cellB };
-                else delete next[`${reqObj.agentKey}::${iso}`];
-
-                if (cellA) next[`${reqObj.swapWithKey}::${iso}`] = { ...cellA };
-                else delete next[`${reqObj.swapWithKey}::${iso}`];
-              }
+          if (dates.length > 0) {
+            setCells((prev) => {
+              const next = { ...prev };
+              dates.forEach((iso) => {
+                if (req.type === 'SWAP' && req.swapWithKey) {
+                  const kA = `${req.agentKey}::${iso}`;
+                  const kB = `${req.swapWithKey}::${iso}`;
+                  const valA = next[kA] ? { ...next[kA] } : null;
+                  const valB = next[kB] ? { ...next[kB] } : null;
+                  if (valB) next[kA] = valB;
+                  else delete next[kA];
+                  if (valA) next[kB] = valA;
+                  else delete next[kB];
+                } else {
+                  const applyCode = req.type === 'PL' ? 'PL' : 'WO';
+                  next[`${req.agentKey}::${iso}`] = { code: applyCode, role: '' };
+                }
+              });
+              return next;
             });
-            return next;
-          });
+          }
           setRequests((prev) =>
-            prev.map((r) => (r.id === reqObj.id ? { ...r, status: 'Approved' } : r))
+            prev.map((item) => (item.id === req.id ? { ...item, status: 'Approved' } : item))
           );
           logActivity(
-            `Approved ${reqObj.type} Request`,
-            `${reqObj.empName} (${reqObj.startDate} to ${reqObj.endDate})`
+            'Approved Request',
+            `${req.type} for ${req.empName} (${req.startDate} to ${req.endDate})`
           );
-          showToast(`Approved ${reqObj.type} request and updated roster!`);
+          showToast(`Approved & applied ${req.type} request for ${req.empName}!`);
         };
 
-        const handleRejectRequest = (reqObj) => {
+        const handleRejectRequest = (req) => {
           if (!isFullAdmin) return;
           markMutated();
           setRequests((prev) =>
-            prev.map((r) => (r.id === reqObj.id ? { ...r, status: 'Rejected' } : r))
+            prev.map((item) => (item.id === req.id ? { ...item, status: 'Rejected' } : item))
           );
-          logActivity(`Rejected ${reqObj.type} Request`, `${reqObj.empName}`);
-          showToast('Request marked as Rejected.');
+          logActivity('Rejected Request', `${req.type} for ${req.empName}`);
+          showToast(`Rejected request for ${req.empName}.`);
         };
 
-        // Styling Tokens
-        const appBg = isDark ? 'bg-[#070b14] text-slate-100' : 'bg-slate-100 text-slate-900';
+        const handleGenerateNextWeekDraft = (applyImmediately = false) => {
+          if (!canEditRoster) return;
+          const weeksToBuild = Math.max(1, Math.min(4, Number(planWeeksCount) || 1));
+          const draft = {};
+          const checkerCounts = {};
+          visibleAgents.forEach((ag) => {
+            checkerCounts[getAgentKey(ag)] = 0;
+          });
+
+          for (let wIdx = 0; wIdx < weeksToBuild; wIdx++) {
+            const weekMon = addDaysIso(planStartIso, wIdx * 7);
+            const weekDates = getWeekDates(weekMon);
+            let prevDayCheckers = new Set();
+
+            visibleAgents.forEach((ag, agIdx) => {
+              const k = getAgentKey(ag);
+              const existingWoIndices = [];
+              weekDates.forEach((iso, dIdx) => {
+                const cur = getCell(k, iso);
+                if (cur.code === 'WO') existingWoIndices.push(dIdx);
+              });
+
+              let woSet = new Set();
+              if (planWoRule === 'keep_existing_wo' && existingWoIndices.length >= 2) {
+                woSet = new Set(existingWoIndices.slice(0, 2));
+              } else if (planWoRule === 'split_2_wo') {
+                const d1 = (agIdx * 2 + wIdx * 2) % 7;
+                const d2 = (d1 + 3) % 7;
+                woSet.add(d1);
+                woSet.add(d2);
+              } else {
+                const startOff = (agIdx * 2 + wIdx * 2) % 7;
+                woSet.add(startOff);
+                woSet.add((startOff + 1) % 7);
+              }
+
+              weekDates.forEach((iso, dIdx) => {
+                const existing = getCell(k, iso);
+                if (
+                  existing.code === 'PL' ||
+                  existing.code === 'SL' ||
+                  existing.code === 'OH' ||
+                  existing.code === 'MH' ||
+                  existing.code === 'TR'
+                ) {
+                  draft[`${k}::${iso}`] = { ...existing };
+                } else if (woSet.has(dIdx)) {
+                  draft[`${k}::${iso}`] = { code: 'WO', role: '' };
+                } else {
+                  draft[`${k}::${iso}`] = { code: 'M', role: '' };
+                }
+              });
+            });
+
+            weekDates.forEach((iso) => {
+              const workingAgents = visibleAgents.filter((ag) => {
+                const c = draft[`${getAgentKey(ag)}::${iso}`];
+                return c && isWorkingCode(c.code) && c.code !== 'TR';
+              });
+              const sortedCandidates = [...workingAgents].sort((a, b) => {
+                const kA = getAgentKey(a);
+                const kB = getAgentKey(b);
+                const penA = planAvoidConsecutiveChecker && prevDayCheckers.has(kA) ? 100 : 0;
+                const penB = planAvoidConsecutiveChecker && prevDayCheckers.has(kB) ? 100 : 0;
+                return (checkerCounts[kA] || 0) + penA - ((checkerCounts[kB] || 0) + penB);
+              });
+              const chosen = sortedCandidates.slice(
+                0,
+                Math.min(planCheckerTarget, sortedCandidates.length)
+              );
+              const todayCheckers = new Set();
+              chosen.forEach((ag) => {
+                const k = getAgentKey(ag);
+                draft[`${k}::${iso}`] = { code: 'M', role: 'C' };
+                checkerCounts[k] = (checkerCounts[k] || 0) + 1;
+                todayCheckers.add(k);
+              });
+              prevDayCheckers = todayCheckers;
+            });
+          }
+
+          setPlanDraftWeeksCount(weeksToBuild);
+          if (applyImmediately) {
+            pushUndoSnapshot();
+            markMutated();
+            setCells((prev) => ({ ...prev, ...draft }));
+            setPlanDraftCells({});
+            setBoardWeekStartIso(planStartIso);
+            logActivity(
+              'Auto-Generated Coming Roster',
+              `Applied ${weeksToBuild} week(s) starting ${planStartIso} (2 WOs/week)`
+            );
+            showToast(
+              `Generated & applied ${weeksToBuild} coming week(s) starting ${planStartIso} with 2 WOs/week!`
+            );
+          } else {
+            setPlanDraftCells(draft);
+            showToast(
+              `Generated ${weeksToBuild} week(s) draft preview starting ${planStartIso}!`
+            );
+          }
+        };
+
+        const handleApplyDraftToRoster = () => {
+          if (Object.keys(planDraftCells).length === 0) return;
+          pushUndoSnapshot();
+          markMutated();
+          setCells((prev) => ({ ...prev, ...planDraftCells }));
+          setBoardWeekStartIso(planStartIso);
+          setPlanDraftCells({});
+          logActivity(
+            'Applied Roster Draft',
+            `Published ${planDraftWeeksCount} week(s) starting ${planStartIso}`
+          );
+          showToast(`Applied ${planDraftWeeksCount} coming week(s) to live roster!`);
+        };
+
+        const handleAddTeamMember = (e) => {
+          e.preventDefault();
+          if (!isFullAdmin) return;
+          const cleanName = newMemberName.trim();
+          const cleanId = newMemberEmpId.trim().toUpperCase();
+          if (!cleanName) return;
+          const slug = cleanName
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '.')
+            .replace(/^\.|\.$/g, '');
+          const newAg = {
+            empId: cleanId || `RZP${Math.floor(8801 + Math.random() * 190)}`,
+            empName: cleanName,
+            email: `${slug || 'member'}@razorpay.com`,
+            role: newMemberRole === 'Admin' ? 'Admin' : 'Agent'
+          };
+          pushUndoSnapshot();
+          markMutated();
+          setAgents((prev) => [...prev, newAg]);
+          setBulkEmpIds((prev) => ({ ...prev, [getAgentKey(newAg)]: newAg.empId }));
+          setNewMemberName('');
+          setNewMemberEmpId('');
+          logActivity('Added Team Member', `${newAg.empName} (${newAg.empId}) as ${newAg.role}`);
+          showToast(`Added ${newAg.empName} as ${newAg.role}!`);
+        };
+
+        const handleToggleMemberRole = (ag) => {
+          if (!isFullAdmin) return;
+          const targetKey = getAgentKey(ag);
+          const nextRole = ag.role === 'Admin' ? 'Agent' : 'Admin';
+          markMutated();
+          setAgents((prev) =>
+            prev.map((item) => (getAgentKey(item) === targetKey ? { ...item, role: nextRole } : item))
+          );
+          logActivity('Updated Member Role', `${ag.empName} → ${nextRole}`);
+          showToast(`${ag.empName} is now ${nextRole === 'Admin' ? 'Admin' : 'Agent (View-Only)'}!`);
+        };
+
+        const handleRemoveTeamMember = (ag) => {
+          if (!isFullAdmin) return;
+          const targetKey = getAgentKey(ag);
+          pushUndoSnapshot();
+          markMutated();
+          setAgents((prev) => prev.filter((item) => getAgentKey(item) !== targetKey));
+          logActivity('Removed Team Member', `${ag.empName} (${ag.empId})`);
+          showToast(`Removed ${ag.empName}.`);
+        };
+
+        const handleSaveBulkEmpIds = () => {
+          if (!isFullAdmin) return;
+          markMutated();
+          setAgents((prev) =>
+            prev.map((ag) => {
+              const k = getAgentKey(ag);
+              const updatedId = (bulkEmpIds[k] ?? ag.empId ?? '').trim().toUpperCase();
+              return { ...ag, empId: updatedId };
+            })
+          );
+          setShowTeamModal(false);
+          logActivity('Updated Employee IDs', 'Saved Employee IDs under Members & Admins');
+          showToast('Saved Employee IDs!');
+        };
+
+        const handleSaveSingleEmpId = (ag) => {
+          if (!isFullAdmin) return;
+          const k = getAgentKey(ag);
+          const nextId = editingEmpIdVal.trim().toUpperCase();
+          markMutated();
+          setAgents((prev) =>
+            prev.map((item) => (getAgentKey(item) === k ? { ...item, empId: nextId } : item))
+          );
+          setEditingEmpIdKey('');
+          showToast(`Updated Employee ID for ${ag.empName}.`);
+        };
+
+        const handleSavePasscodes = (e) => {
+          e.preventDefault();
+          if (!isFullAdmin) return;
+          if (!draftAdminPasscode.trim() || !draftFuturePasscode.trim()) {
+            showToast('Passcodes cannot be empty.');
+            return;
+          }
+          markMutated();
+          setAdminPasscode(draftAdminPasscode.trim());
+          setFuturePasscode(draftFuturePasscode.trim());
+          setShowAccessModal(false);
+          logActivity('Updated Passcodes', 'Saved new Admin & Future Editor passcodes');
+          showToast('Saved new passcodes!');
+        };
+
+        const handleResetSavedPasscode = () => {
+          if (!isFullAdmin) return;
+          markMutated();
+          setAdminPasscode(DEFAULT_ADMIN_PASSCODE);
+          setFuturePasscode(DEFAULT_FUTURE_PASSCODE);
+          setDraftAdminPasscode(DEFAULT_ADMIN_PASSCODE);
+          setDraftFuturePasscode(DEFAULT_FUTURE_PASSCODE);
+          showToast('Removed saved passcode and reset to VCIP@1234!');
+        };
+
+        const handleLogoFileUpload = (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            setLogoImageUrlDraft(String(reader.result || ''));
+            setLogoPresetDraft('image');
+          };
+          reader.readAsDataURL(file);
+          e.target.value = '';
+        };
+
+        const handleSaveBrandLogo = () => {
+          if (!isFullAdmin) return;
+          markMutated();
+          setBrandLogo({
+            preset: logoPresetDraft,
+            text: logoTextDraft || 'V',
+            color: logoColorDraft || '#1e222a',
+            imageUrl: logoImageUrlDraft || ''
+          });
+          setShowLogoModal(false);
+          showToast('Updated portal logo & browser favicon!');
+        };
+
+        const pageBg = isDark ? 'bg-[#070b14] text-slate-100' : 'bg-slate-50 text-slate-900';
         const headerBg = isDark
-          ? 'bg-[#0b1120]/95 border-slate-800/90'
+          ? 'bg-[#0b101d]/95 border-slate-800/90'
           : 'bg-white/95 border-slate-200';
         const surfaceCard = isDark
-          ? 'bg-[#0d1424] border-slate-800/90'
+          ? 'bg-[#0d1424] border-slate-800/90 shadow-lg shadow-black/20'
           : 'bg-white border-slate-200 shadow-sm';
         const surfaceSub = isDark
-          ? 'bg-[#11192e] border-slate-800'
+          ? 'bg-[#11192c] border-slate-800/80'
           : 'bg-slate-50 border-slate-200';
         const surfaceBtn = isDark
-          ? 'bg-slate-900/90 hover:bg-slate-800 border-slate-700/90 text-slate-200'
+          ? 'bg-[#131c31] hover:bg-[#1a2540] border-slate-700/80 text-slate-200'
           : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-700';
+        const inputClass = isDark
+          ? 'bg-[#0a101d] border-slate-700 text-slate-100 focus:border-blue-500 focus:outline-none'
+          : 'bg-white border-slate-300 text-slate-900 focus:border-blue-500 focus:outline-none';
         const headingText = isDark ? 'text-white' : 'text-slate-900';
         const mutedText = isDark ? 'text-slate-400' : 'text-slate-500';
-        const inputClass = isDark
-          ? 'bg-slate-950 border-slate-700 text-slate-100 focus:border-blue-500 outline-none'
-          : 'bg-white border-slate-300 text-slate-900 focus:border-blue-600 outline-none';
-
-        const pendingRequestsCount = requests.filter((r) => r.status === 'Pending').length;
 
         return (
-          <div className={`min-h-screen flex flex-col transition-colors duration-200 ${appBg}`}>
-            {/* Toast Notification */}
+          <div className={`min-h-screen transition-colors ${pageBg}`}>
+            {/* Floating Toast Notification */}
             {toastMsg && (
-              <div className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl bg-slate-900 text-white border border-blue-500/50 shadow-2xl text-xs font-extrabold flex items-center gap-2.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                <span>{toastMsg}</span>
+              <div className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl bg-slate-900 border border-blue-500/50 text-white text-xs font-extrabold shadow-2xl">
+                {toastMsg}
               </div>
             )}
 
+            {/* Hidden File Input for CSV/TSV Upload */}
+            <input
+              ref={sheetFileInputRef}
+              type="file"
+              accept=".csv,.tsv,.txt"
+              onChange={handleSheetFileUpload}
+              className="hidden"
+            />
+
             {/* =================================================================
-                TOP HEADER BAR
+                TOP HEADER & TOOLBAR
                 ================================================================= */}
             <header className={`sticky top-0 z-30 border-b backdrop-blur-md ${headerBg}`}>
-              <div className="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                {/* Brand Emblem + Live Clock */}
-                <div className="flex flex-wrap items-center gap-3">
-                  <VcipBrandLogo brandLogo={brandLogo} size={38} />
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className={`text-base font-black tracking-tight ${headingText}`}>
-                        VCIP-Roster
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-600/20 text-blue-400 border border-blue-500/35">
-                        {visibleAgents.length} persons
-                      </span>
+              <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 space-y-2.5">
+                {/* Row 1: Brand, Live IST Clock, Role Badge & Action Toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <VcipBrandLogo brandLogo={brandLogo} size={40} />
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className={`text-base font-black tracking-tight ${headingText}`}>
+                          VCIP-Roster
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-blue-600/20 text-blue-400 border border-blue-500/30 text-[11px] font-extrabold">
+                          {visibleAgents.length} persons
+                        </span>
+                      </div>
+                      <div className={`text-[11px] font-semibold ${mutedText}`}>
+                        TODAY • {istNow.dateLabel}
+                      </div>
                     </div>
-                    <div className={`text-[10px] font-bold tracking-wider uppercase ${mutedText}`}>
-                      TODAY • {istNow.fullBanner}
+
+                    {/* Live IST Clock */}
+                    <div
+                      className={`px-3 py-1.5 rounded-full border flex items-center gap-2 text-xs font-mono ${surfaceSub}`}
+                    >
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                      <span className="text-emerald-400 font-black">LIVE</span>
+                      <span className={`font-extrabold ${headingText}`}>{istNow.timeStr}</span>
+                      <span className={`text-[11px] ${mutedText}`}>{istNow.dateLabel}</span>
                     </div>
-                  </div>
 
-                  {/* Live IST Clock Pill */}
-                  <div
-                    className={`px-3 py-1.5 rounded-full border flex items-center gap-2 text-xs font-mono ${surfaceSub}`}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                    <span className="text-[10px] font-black tracking-wider text-emerald-400">
-                      LIVE
-                    </span>
-                    <span className={`font-extrabold ${headingText}`}>{istNow.timeStr}</span>
-                    <span className={`text-[10px] font-bold ${mutedText}`}>{istNow.dayLabel}</span>
-                  </div>
-
-                  {/* Current Mode Pill */}
-                  <span
-                    className={`px-3 py-1 rounded-full text-xs font-extrabold border ${
-                      isFullAdmin
-                        ? 'bg-indigo-600/20 text-indigo-300 border-indigo-500/40'
-                        : isFutureEditor
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                        : 'bg-slate-800/80 text-slate-300 border-slate-700'
-                    }`}
-                  >
-                    {isFullAdmin
-                      ? 'Admin Edit Mode'
-                      : isFutureEditor
-                      ? 'Future Editor Mode'
-                      : 'Agent View-Only Mode'}
-                  </span>
-                </div>
-
-                {/* Right Toolbar Actions */}
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  {canEditRoster && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSheetUrlInput(sheetUrl);
-                          setShowSheetModal(true);
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold cursor-pointer shadow-sm"
-                      >
-                        ↻ Update Data From Sheet
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPlanStartIso(DEFAULT_NEXT_WEEK_ISO);
-                          setActiveTab('planner');
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black cursor-pointer"
-                      >
-                        ⚡ Auto-Generate Coming Weeks
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => sheetFileInputRef.current?.click()}
-                        className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
-                      >
-                        Upload Sheet File
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadSheet(',')}
-                        className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
-                      >
-                        Download Sheet
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setSheetAutoSync((v) => !v)}
-                        className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${
-                          sheetAutoSync
-                            ? 'bg-emerald-600/20 border-emerald-500/45 text-emerald-300'
-                            : surfaceBtn
-                        }`}
-                      >
-                        ● Auto-Sync: {sheetAutoSync ? 'ON (30s)' : 'OFF'}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleSyncGoogleSheet(false)}
-                        disabled={isSyncingSheet}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold cursor-pointer"
-                      >
-                        {isSyncingSheet ? 'Syncing...' : 'Sync Sheet Now'}
-                      </button>
-
-                      <a
-                        href={sheetUrl || DEFAULT_SHEET_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`px-3 py-1.5 rounded-xl border font-extrabold ${surfaceBtn}`}
-                      >
-                        Open Sheet ↗
-                      </a>
-
-                      {isFullAdmin && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const initMap = {};
-                              agents.forEach((ag) => {
-                                initMap[getAgentKey(ag)] = ag.empId || '';
-                              });
-                              setBulkEmpIds(initMap);
-                              setNewMemberRole('Admin');
-                              setShowTeamModal(true);
-                            }}
-                            className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
-                          >
-                            Members / Admins ({agents.length})
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDraftAdminPasscode(adminPasscode);
-                              setDraftFuturePasscode(futurePasscode);
-                              setShowAccessModal(true);
-                            }}
-                            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold cursor-pointer"
-                          >
-                            Passcode
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLogoPresetDraft(brandLogo.preset || 'vcip_emblem');
-                              setLogoTextDraft(brandLogo.text || 'V');
-                              setLogoColorDraft(brandLogo.color || '#1e222a');
-                              setLogoImageUrlDraft(brandLogo.imageUrl || '');
-                              setShowLogoModal(true);
-                            }}
-                            className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
-                          >
-                            Link Logo
-                          </button>
-                        </>
-                      )}
-
-                      {undoStack.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={handleUndo}
-                          className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
-                        >
-                          Undo ({undoStack.length})
-                        </button>
-                      )}
-                    </>
-                  )}
-
-                  {/* Sun / Moon Icon Button (No toggle switch, no wording) */}
-                  <button
-                    type="button"
-                    onClick={() => setIsDark((d) => !d)}
-                    title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                    aria-label="Switch color theme"
-                    className={`p-2 rounded-xl border cursor-pointer flex items-center justify-center ${surfaceBtn}`}
-                  >
-                    {isDark ? (
-                      <svg
-                        className="w-4 h-4 text-amber-400"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                        strokeWidth="2.2"
-                      >
-                        <circle cx="12" cy="12" r="4" />
-                        <path
-                          strokeLinecap="round"
-                          d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"
-                        />
-                      </svg>
-                    ) : (
-                      <svg
-                        className="w-4 h-4 text-slate-700"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                        strokeWidth="2.2"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"
-                        />
-                      </svg>
-                    )}
-                  </button>
-
-                  {canEditRoster ? (
-                    <button
-                      type="button"
-                      onClick={handleLockPortal}
-                      className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
-                    >
-                      Lock (Agent View)
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUnlockPasscodeInput('');
-                        setUnlockErrorMsg('');
-                        setShowUnlockModal(true);
-                      }}
-                      className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold cursor-pointer shadow-sm"
-                    >
-                      Admin / Editor Unlock
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Hidden file input for quick CSV/TSV sheet upload */}
-              <input
-                ref={sheetFileInputRef}
-                type="file"
-                accept=".csv,.tsv,.txt"
-                onChange={handleSheetFileUpload}
-                className="hidden"
-              />
-
-              {/* Admin Navigation Tabs (Hidden in Agent View-Only Mode) */}
-              {canEditRoster && (
-                <div className="max-w-[1600px] mx-auto px-4 pb-2.5 flex flex-wrap items-center gap-2 text-xs">
-                  {[
-                    { id: 'overview', label: 'Overview' },
-                    { id: 'daily', label: 'Daily counts' },
-                    { id: 'roster', label: 'Roster' },
-                    { id: 'planner', label: 'Plan Roster & Checker/Maker' },
-                    {
-                      id: 'requests',
-                      label:
-                        pendingRequestsCount > 0
-                          ? `Requests (${pendingRequestsCount})`
-                          : 'Requests'
-                    },
-                    { id: 'activity', label: 'Activity' }
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setActiveTab(tab.id)}
-                      className={`px-3.5 py-1.5 rounded-xl font-extrabold cursor-pointer transition-colors ${
-                        activeTab === tab.id
-                          ? 'bg-blue-600 text-white shadow-sm'
-                          : `${mutedText} hover:text-white`
+                    {/* Active Mode Badge */}
+                    <span
+                      className={`px-3 py-1 rounded-full text-xs font-extrabold border ${
+                        isFullAdmin
+                          ? 'bg-indigo-600/20 text-indigo-300 border-indigo-500/40'
+                          : isFutureEditor
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                          : 'bg-slate-800/80 text-slate-300 border-slate-700'
                       }`}
                     >
-                      {tab.label}
+                      {isFullAdmin
+                        ? 'Admin Edit Mode'
+                        : isFutureEditor
+                        ? 'Future Editor Mode'
+                        : 'Agent View-Only Mode'}
+                    </span>
+                  </div>
+
+                  {/* Right Action Buttons */}
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {canEditRoster && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSheetUrlInput(sheetUrl);
+                            setShowSheetModal(true);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold cursor-pointer"
+                        >
+                          ↻ Update Data From Sheet
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPlanStartIso(DEFAULT_NEXT_WEEK_ISO);
+                            setActiveTab('planner');
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black cursor-pointer"
+                        >
+                          ⚡ Auto-Generate Coming Weeks
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => sheetFileInputRef.current?.click()}
+                          className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
+                        >
+                          Upload Sheet File
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadSheet(',')}
+                          className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
+                        >
+                          Download Sheet
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setSheetAutoSync((v) => !v)}
+                          className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${
+                            sheetAutoSync
+                              ? 'bg-emerald-600/20 border-emerald-500/40 text-emerald-300'
+                              : surfaceBtn
+                          }`}
+                        >
+                          Auto-Sync: {sheetAutoSync ? 'ON (30s)' : 'OFF'}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isSyncingSheet}
+                          onClick={() => handleSyncGoogleSheet(false)}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold cursor-pointer disabled:opacity-50"
+                        >
+                          {isSyncingSheet ? 'Syncing...' : 'Sync Sheet Now'}
+                        </button>
+
+                        <a
+                          href={sheetUrl || DEFAULT_SHEET_URL}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={`px-3 py-1.5 rounded-xl border font-extrabold ${surfaceBtn}`}
+                        >
+                          Open Sheet ↗
+                        </a>
+                      </>
+                    )}
+
+                    {isFullAdmin && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setShowTeamModal(true)}
+                          className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
+                        >
+                          Members / Admins ({agents.length})
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftAdminPasscode(adminPasscode);
+                            setDraftFuturePasscode(futurePasscode);
+                            setShowAccessModal(true);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold cursor-pointer"
+                        >
+                          Passcode
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLogoPresetDraft(brandLogo.preset || 'vcip_emblem');
+                            setLogoTextDraft(brandLogo.text || 'V');
+                            setLogoColorDraft(brandLogo.color || '#1e222a');
+                            setLogoImageUrlDraft(brandLogo.imageUrl || '');
+                            setShowLogoModal(true);
+                          }}
+                          className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
+                        >
+                          Link Logo
+                        </button>
+                      </>
+                    )}
+
+                    {canEditRoster && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={undoStack.length === 0}
+                          onClick={handleUndo}
+                          className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer disabled:opacity-40 ${surfaceBtn}`}
+                        >
+                          Undo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadSheet('\t')}
+                          className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
+                        >
+                          Export TSV
+                        </button>
+                      </>
+                    )}
+
+                    {/* Theme Icon Button (No Day/Night text) */}
+                    <button
+                      type="button"
+                      onClick={() => setIsDark((d) => !d)}
+                      aria-label="Switch Theme"
+                      className={`p-2 rounded-xl border cursor-pointer ${surfaceBtn}`}
+                    >
+                      {isDark ? (
+                        <svg
+                          className="w-4 h-4 text-amber-400"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                        >
+                          <circle cx="12" cy="12" r="4" />
+                          <path
+                            strokeLinecap="round"
+                            d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"
+                          />
+                        </svg>
+                      ) : (
+                        <svg
+                          className="w-4 h-4 text-indigo-600"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"
+                          />
+                        </svg>
+                      )}
                     </button>
-                  ))}
+
+                    {/* Admin / Editor Unlock or Lock */}
+                    {isAgentViewOnlyMode ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUnlockPasscodeInput('');
+                          setUnlockErrorMsg('');
+                          setShowUnlockModal(true);
+                        }}
+                        className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold cursor-pointer"
+                      >
+                        Admin / Editor Unlock
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUnlockedRole('');
+                          showToast('Switched to Agent View-Only Mode.');
+                        }}
+                        className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
+                      >
+                        Lock (Agent View)
+                      </button>
+                    )}
+                  </div>
                 </div>
-              )}
+
+                {/* Row 2: Admin Navigation Tabs (Hidden in Agent View-Only Mode) */}
+                {!isAgentViewOnlyMode && (
+                  <nav className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {[
+                      { id: 'overview', label: 'Overview' },
+                      { id: 'daily', label: 'Daily counts' },
+                      { id: 'roster', label: 'Roster' },
+                      { id: 'planner', label: 'Plan Roster & Checker/Maker' },
+                      { id: 'requests', label: `Requests (${requests.filter((r) => r.status === 'Pending').length})` },
+                      { id: 'activity', label: 'Activity' }
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setActiveTab(t.id)}
+                        className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                          activeTab === t.id
+                            ? 'bg-blue-600 text-white shadow-sm'
+                            : `${mutedText} hover:text-white hover:bg-slate-800/50`
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </nav>
+                )}
+              </div>
             </header>
 
-            {/* =================================================================
-                MAIN CONTENT CONTAINER
-                ================================================================= */}
-            <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 py-5 space-y-5">
+            <main className="max-w-[1600px] mx-auto px-4 sm:px-6 py-5">
               {isAgentViewOnlyMode ? (
-                /* =============================================================
-                   AGENT VIEW-ONLY MODE: INDIVIDUAL REPORT ONLY (NO PASSCODE)
-                   ============================================================= */
                 <div className="space-y-5">
                   <div
-                    className={`p-5 rounded-2xl border flex flex-wrap items-center justify-between gap-4 ${surfaceCard}`}
+                    className={`p-5 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${surfaceCard}`}
                   >
                     <div>
                       <h2 className={`text-base font-black ${headingText}`}>
-                        Individual Agent Report (View-Only)
+                        Individual Roster &amp; Performance Report
                       </h2>
                       <p className={`text-xs ${mutedText}`}>
-                        Select your name below to view your personal schedule, Maker/Checker stats, and requests. Full team reports and edits are restricted to Admins.
+                        View-Only Mode — Select your name to view your personal schedule and statistics
                       </p>
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
                       <select
                         value={viewOnlyAgentKey}
                         onChange={(e) => setViewOnlyAgentKey(e.target.value)}
-                        className={`px-3.5 py-2 rounded-xl border font-extrabold ${inputClass}`}
+                        className={`px-3 py-2 rounded-xl border font-extrabold ${inputClass}`}
                       >
                         {visibleAgents.map((ag) => (
                           <option key={getAgentKey(ag)} value={getAgentKey(ag)}>
@@ -2266,19 +2218,11 @@
                           </option>
                         ))}
                       </select>
-
-                      <input
-                        type="month"
-                        value={selectedMonthIso}
-                        onChange={(e) => setSelectedMonthIso(e.target.value)}
-                        className={`px-3 py-2 rounded-xl border font-bold ${inputClass}`}
-                      />
-
                       <button
                         type="button"
                         onClick={() => {
                           setReqType('WO');
-                          setReqAgentKey(viewOnlyAgentKey);
+                          if (viewOnlyAgentKey) setReqAgentKey(viewOnlyAgentKey);
                           setShowRequestModal(true);
                         }}
                         className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold cursor-pointer"
@@ -2342,7 +2286,7 @@
 
                       {/* Personal Monthly Roster Schedule */}
                       <div className={`p-5 rounded-2xl border space-y-3 ${surfaceCard}`}>
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <h3 className={`text-sm font-black ${headingText}`}>
                               {selectedViewOnlyAgent.empName} — Personal Schedule ({selectedMonthIso})
@@ -2350,6 +2294,15 @@
                             <p className={`text-xs ${mutedText}`}>
                               Individual daily shift and Maker/Checker assignments
                             </p>
+                          </div>
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className={`font-bold ${mutedText}`}>Month:</span>
+                            <input
+                              type="month"
+                              value={selectedMonthIso}
+                              onChange={(e) => setSelectedMonthIso(e.target.value)}
+                              className={`px-3 py-1.5 rounded-xl border font-bold ${inputClass}`}
+                            />
                           </div>
                         </div>
 
@@ -3733,10 +3686,10 @@
                     className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${surfaceSub}`}
                   >
                     <div>
-                      <div className="font-extrabold">2. Upload or Download Spreadsheet File</div>
+                      <div className="font-extrabold">2. Upload, Download, or Reset Roster</div>
                       <div className={mutedText}>Supports .csv and .tsv roster exports</div>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={() => sheetFileInputRef.current?.click()}
@@ -3750,6 +3703,24 @@
                         className={`px-3 py-1.5 rounded-xl border font-extrabold cursor-pointer ${surfaceBtn}`}
                       >
                         Download CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          pushUndoSnapshot();
+                          markMutated();
+                          setAgents(DEFAULT_TEAM);
+                          setCells({ ...DEFAULT_CELLS });
+                          setShowSheetModal(false);
+                          logActivity(
+                            'Restored Exact Roster',
+                            'Reset cells to built-in exact sheet data'
+                          );
+                          showToast('Restored exact built-in roster dataset!');
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 font-extrabold cursor-pointer"
+                      >
+                        Restore Exact Roster
                       </button>
                     </div>
                   </div>
