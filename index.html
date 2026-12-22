@@ -881,23 +881,23 @@
 
     function parseSpreadsheetText(rawText, agentsList) {
       const lines = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter((l) => l.trim().length > 0);
-      if (lines.length < 2) return { ok: false, error: 'Need at least a header row with dates and one agent row.' };
-      const delim = lines[0].includes('\t') ? '\t' : ',';
+      if (lines.length < 2) return { ok: false, error: 'Need at least a header row and one data row.' };
+      const delim = lines[0].includes('\t') ? '\t' : (lines[0].includes(',') ? ',' : (lines[0].includes(';') ? ';' : ','));
       const headerCols = splitDelimitedLine(lines[0], delim);
       const dateColMap = [];
       let idCol = -1;
       let nameCol = -1;
+      let dateSingleCol = -1;
+      let shiftCol = -1;
       headerCols.forEach((col, idx) => {
         const lc = col.toLowerCase();
         if (idCol < 0 && (lc.includes('id') || lc.includes('emp'))) idCol = idx;
         else if (nameCol < 0 && (lc.includes('name') || lc.includes('agent') || lc.includes('member'))) nameCol = idx;
+        if (dateSingleCol < 0 && (lc === 'date' || lc.includes('shift date') || lc.includes('roster date'))) dateSingleCol = idx;
+        if (shiftCol < 0 && (lc.includes('shift') || lc === 'code' || lc === 'status' || lc === 'roster')) shiftCol = idx;
         const iso = parseFlexibleDateToIso(col);
         if (iso) dateColMap.push({ idx, iso });
       });
-      if (dateColMap.length === 0) {
-        return { ok: false, error: 'No recognizable date columns found. Use headers like dd/mm/yyyy (e.g., 14/12/2026) or yyyy-mm-dd.' };
-      }
-      if (idCol < 0 && nameCol < 0) nameCol = 0;
 
       const byId = new Map();
       const byName = new Map();
@@ -906,32 +906,111 @@
         if (a.empName) byName.set(String(a.empName).trim().toLowerCase(), a);
       });
 
-      const updates = [];
-      let skippedOffRoster = 0;
-      let matchedRows = 0;
-      for (let r = 1; r < lines.length; r++) {
-        const cols = splitDelimitedLine(lines[r], delim);
-        const rawId = idCol >= 0 ? String(cols[idCol] || '').trim().toUpperCase() : '';
-        const rawName = nameCol >= 0 ? String(cols[nameCol] || '').trim().toLowerCase() : '';
-        const agent = (rawId && byId.get(rawId)) || (rawName && byName.get(rawName));
-        if (!agent) continue;
-        if (agent.inRoster === false) {
-          skippedOffRoster += 1;
-          continue;
+      const parseCellCode = (rawVal) => {
+        const upper = String(rawVal || '').trim().toUpperCase();
+        if (upper === '' || upper === '-' || upper === '—' || upper === 'CLEAR' || upper === 'BLANK' || upper === 'NONE') {
+          return { valid: true, code: '' };
         }
-        matchedRows += 1;
-        const agKey = getAgentKey(agent);
-        dateColMap.forEach(({ idx, iso }) => {
-          const code = normalizeShiftCode(cols[idx]);
-          if (code || cols[idx] === '') {
-            updates.push({ agKey, iso, code });
+        const normalized = normalizeShiftCode(upper);
+        return normalized ? { valid: true, code: normalized } : { valid: false, code: '' };
+      };
+
+      const updates = [];
+      const skippedKeys = new Set();
+      const matchedKeys = new Set();
+      const unmatchedNames = new Set();
+      const affectedMonthsSet = new Set();
+      const dateSet = new Set();
+
+      // Mode A: Matrix format (Emp ID / Agent Name + Date columns like 14/12/2026)
+      if (dateColMap.length > 0) {
+        if (idCol < 0 && nameCol < 0) nameCol = 0;
+        for (let r = 1; r < lines.length; r++) {
+          const cols = splitDelimitedLine(lines[r], delim);
+          const rawId = idCol >= 0 ? String(cols[idCol] || '').trim().toUpperCase() : '';
+          const rawName = nameCol >= 0 ? String(cols[nameCol] || '').trim() : '';
+          const agent = (rawId && byId.get(rawId)) || (rawName && byName.get(rawName.toLowerCase()));
+          if (!agent) {
+            if (rawName || rawId) unmatchedNames.add(rawName || rawId);
+            continue;
           }
-        });
+          if (agent.inRoster === false) {
+            skippedKeys.add(getAgentKey(agent));
+            continue;
+          }
+          const agKey = getAgentKey(agent);
+          matchedKeys.add(agKey);
+          dateColMap.forEach(({ idx, iso }) => {
+            const parsed = parseCellCode(cols[idx]);
+            if (parsed.valid && (parsed.code || String(cols[idx] || '').trim() !== '')) {
+              updates.push({ agKey, iso, code: parsed.code });
+              dateSet.add(iso);
+              affectedMonthsSet.add(iso.slice(0, 7));
+            }
+          });
+        }
+        if (matchedKeys.size === 0) {
+          return { ok: false, error: 'No roster agent names or Emp IDs matched your team list.' };
+        }
+        return {
+          ok: true,
+          mode: 'matrix',
+          updates,
+          matchedRows: matchedKeys.size,
+          skippedOffRoster: skippedKeys.size,
+          dateCount: dateColMap.length,
+          affectedMonths: Array.from(affectedMonthsSet).sort(),
+          unmatchedCount: unmatchedNames.size,
+          unmatchedSample: Array.from(unmatchedNames).slice(0, 4)
+        };
       }
-      if (matchedRows === 0) {
-        return { ok: false, error: 'No roster agent names or Emp IDs matched your team list.' };
+
+      // Mode B: Vertical row list (Emp ID / Agent Name | Date | Shift)
+      if (dateSingleCol >= 0 && shiftCol >= 0) {
+        if (idCol < 0 && nameCol < 0) nameCol = 0;
+        for (let r = 1; r < lines.length; r++) {
+          const cols = splitDelimitedLine(lines[r], delim);
+          const rawId = idCol >= 0 ? String(cols[idCol] || '').trim().toUpperCase() : '';
+          const rawName = nameCol >= 0 ? String(cols[nameCol] || '').trim() : '';
+          const agent = (rawId && byId.get(rawId)) || (rawName && byName.get(rawName.toLowerCase()));
+          if (!agent) {
+            if (rawName || rawId) unmatchedNames.add(rawName || rawId);
+            continue;
+          }
+          if (agent.inRoster === false) {
+            skippedKeys.add(getAgentKey(agent));
+            continue;
+          }
+          const iso = parseFlexibleDateToIso(cols[dateSingleCol]);
+          if (!iso) continue;
+          const parsed = parseCellCode(cols[shiftCol]);
+          if (!parsed.valid) continue;
+          const agKey = getAgentKey(agent);
+          matchedKeys.add(agKey);
+          updates.push({ agKey, iso, code: parsed.code });
+          dateSet.add(iso);
+          affectedMonthsSet.add(iso.slice(0, 7));
+        }
+        if (matchedKeys.size === 0 || updates.length === 0) {
+          return { ok: false, error: 'No valid rows matched. Use columns: Agent Name, Date (dd/mm/yyyy), Shift.' };
+        }
+        return {
+          ok: true,
+          mode: 'list',
+          updates,
+          matchedRows: matchedKeys.size,
+          skippedOffRoster: skippedKeys.size,
+          dateCount: dateSet.size,
+          affectedMonths: Array.from(affectedMonthsSet).sort(),
+          unmatchedCount: unmatchedNames.size,
+          unmatchedSample: Array.from(unmatchedNames).slice(0, 4)
+        };
       }
-      return { ok: true, updates, matchedRows, skippedOffRoster, dateCount: dateColMap.length };
+
+      return {
+        ok: false,
+        error: 'No recognizable date columns found. Use a matrix header with dates (e.g., 14/12/2026) or columns: Agent Name, Date, Shift.'
+      };
     }
 
     function buildDelimitedExport(visibleAgents, cells, dateIsos, delim) {
@@ -1294,6 +1373,466 @@
       );
     }
 
+    // Add Roster Data Modal (Manual / Bulk Fill, Paste Matrix or List, Upload / Google Sheet Sync)
+    function AddRosterDataModal({
+      isOpen,
+      onClose,
+      initialTab,
+      initialStartDate,
+      initialEndDate,
+      selectedMonthIso,
+      agents,
+      visibleAgents,
+      offRosterAdmins,
+      cells,
+      onApplyBulkShifts,
+      onApplySpreadsheetText,
+      onCopyTemplateTsv,
+      sheetUrl,
+      setSheetUrl,
+      handleSyncSheet,
+      isSyncing,
+      autoSync,
+      setAutoSync,
+      onTriggerFileUpload,
+      onOpenMembers,
+      isDark,
+      modalSurface,
+      slipCls,
+      ruleLine,
+      mutedInk,
+      inkText,
+      inputCls,
+      btnSecondary,
+      btnNavy,
+      btnBurgundy
+    }) {
+      const [tab, setTab] = useState('manual');
+      const [startDate, setStartDate] = useState('');
+      const [endDate, setEndDate] = useState('');
+      const [selectedKeys, setSelectedKeys] = useState([]);
+      const [daysOfWeek, setDaysOfWeek] = useState([0, 1, 2, 3, 4, 5, 6]);
+      const [shiftCode, setShiftCode] = useState('M');
+      const [onlyEmpty, setOnlyEmpty] = useState(false);
+      const [pasteDraft, setPasteDraft] = useState('');
+
+      useEffect(() => {
+        if (!isOpen) return;
+        const mDates = getMonthDates(selectedMonthIso);
+        const defStart = initialStartDate || (mDates.length ? mDates[0].iso : DEFAULT_WEEK_START_ISO);
+        const defEnd = initialEndDate || (mDates.length ? mDates[mDates.length - 1].iso : addDaysIso(defStart, 6));
+        setTab(initialTab || 'manual');
+        setStartDate(defStart);
+        setEndDate(defEnd);
+        setSelectedKeys(visibleAgents.map((a) => getAgentKey(a)));
+        setDaysOfWeek([0, 1, 2, 3, 4, 5, 6]);
+        setOnlyEmpty(false);
+        setPasteDraft('');
+      }, [isOpen, initialTab, initialStartDate, initialEndDate, selectedMonthIso, visibleAgents]);
+
+      const matchingDates = useMemo(() => {
+        if (!startDate || !endDate) return [];
+        return getDatesInRange(startDate, endDate).filter((iso) =>
+          daysOfWeek.includes(parseIsoUtc(iso).getUTCDay())
+        );
+      }, [startDate, endDate, daysOfWeek]);
+
+      const manualPreview = useMemo(() => {
+        let willUpdate = 0;
+        let skippedFilled = 0;
+        selectedKeys.forEach((agKey) => {
+          matchingDates.forEach((iso) => {
+            const existing = (cells && cells[agKey] && cells[agKey][iso]) || '';
+            if (onlyEmpty && existing) skippedFilled++;
+            else if (existing !== shiftCode) willUpdate++;
+          });
+        });
+        return { willUpdate, skippedFilled, totalSlots: selectedKeys.length * matchingDates.length };
+      }, [selectedKeys, matchingDates, cells, onlyEmpty, shiftCode]);
+
+      const pastePreview = useMemo(() => {
+        if (!pasteDraft.trim()) return null;
+        return parseSpreadsheetText(pasteDraft, agents);
+      }, [pasteDraft, agents]);
+
+      if (!isOpen) return null;
+
+      const toggleAgentKey = (key) => {
+        setSelectedKeys((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+      };
+
+      const toggleDayOfWeek = (d) => {
+        setDaysOfWeek((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
+      };
+
+      const handleSetWholeMonth = () => {
+        const mDates = getMonthDates(selectedMonthIso);
+        if (mDates.length > 0) {
+          setStartDate(mDates[0].iso);
+          setEndDate(mDates[mDates.length - 1].iso);
+        }
+      };
+
+      const handleLoadMatrixExample = () => {
+        const sampleDates = getMonthDates(selectedMonthIso).slice(0, 3);
+        const sampleAgents = visibleAgents.slice(0, 3);
+        if (sampleDates.length === 0 || sampleAgents.length === 0) return;
+        const header = ['Emp ID', 'Agent Name', ...sampleDates.map((d) => d.dmy)].join('\t');
+        const rows = sampleAgents.map((ag, idx) => {
+          const vals = sampleDates.map((_, dIdx) => (idx === dIdx ? 'C' : (dIdx === 2 && idx === 0 ? 'WO' : 'M')));
+          return [ag.empId, ag.empName, ...vals].join('\t');
+        });
+        setPasteDraft([header, ...rows].join('\n'));
+      };
+
+      const handleLoadListExample = () => {
+        const sampleDates = getMonthDates(selectedMonthIso).slice(0, 3);
+        const agA = visibleAgents[0];
+        const agB = visibleAgents[1] || visibleAgents[0];
+        if (sampleDates.length === 0 || !agA) return;
+        const lines = [
+          'Emp ID\tAgent Name\tDate\tShift',
+          `${agA.empId}\t${agA.empName}\t${sampleDates[0].dmy}\tC`,
+          `${agA.empId}\t${agA.empName}\t${(sampleDates[1] || sampleDates[0]).dmy}\tWO`,
+          `${agB.empId}\t${agB.empName}\t${sampleDates[0].dmy}\tM`
+        ];
+        setPasteDraft(lines.join('\n'));
+      };
+
+      const dayChoices = [
+        { d: 1, label: 'Mon' },
+        { d: 2, label: 'Tue' },
+        { d: 3, label: 'Wed' },
+        { d: 4, label: 'Thu' },
+        { d: 5, label: 'Fri' },
+        { d: 6, label: 'Sat' },
+        { d: 0, label: 'Sun' }
+      ];
+
+      return (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
+          <div role="dialog" aria-modal="true" aria-label="Add Roster Data" className={`w-full max-w-3xl max-h-[92vh] overflow-y-auto p-6 rounded-2xl border space-y-4 shadow-2xl ${modalSurface}`} onClick={(e) => e.stopPropagation()}>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="font-serif text-xl font-bold">Add Roster Data</h2>
+                <p className={`text-xs ${mutedInk}`}>
+                  Quickly add or fill shifts for any agent &amp; date range, paste rows from your roster sheet, or upload/sync.
+                </p>
+              </div>
+              <button type="button" aria-label="Close" onClick={onClose} className={`text-xl leading-none ${mutedInk}`}>×</button>
+            </div>
+
+            {/* 3 Input Method Tabs */}
+            <div className={`inline-flex flex-wrap gap-1 p-1 rounded-xl border ${slipCls}`} role="tablist">
+              {[
+                { id: 'manual', label: 'Manual / Bulk Fill' },
+                { id: 'paste', label: 'Paste from Roster' },
+                { id: 'sheet', label: 'File / Google Sheet' }
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t.id}
+                  onClick={() => setTab(t.id)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${tab === t.id ? btnNavy : mutedInk}`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {tab === 'manual' && (
+              <div className="space-y-4">
+                {/* Date Range & Day-of-Week Filter */}
+                <div className={`p-4 rounded-xl border space-y-3 ${slipCls}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold">1. Select Date Range</span>
+                    <button type="button" onClick={handleSetWholeMonth} className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${btnSecondary}`}>
+                      Whole {formatMonthTitle(selectedMonthIso)}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block text-[11px] font-bold space-y-1">
+                      <span className={mutedInk}>From Date</span>
+                      <input type="date" value={startDate} onChange={(e) => e.target.value && setStartDate(e.target.value)} className={`w-full px-3 py-2 rounded-xl border text-xs outline-none ${inputCls}`} />
+                    </label>
+                    <label className="block text-[11px] font-bold space-y-1">
+                      <span className={mutedInk}>To Date</span>
+                      <input type="date" value={endDate} onChange={(e) => e.target.value && setEndDate(e.target.value)} className={`w-full px-3 py-2 rounded-xl border text-xs outline-none ${inputCls}`} />
+                    </label>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className={`text-[11px] font-bold ${mutedInk}`}>Days of Week ({matchingDates.length} date{matchingDates.length === 1 ? '' : 's'} matched)</span>
+                      <div className="flex gap-1.5 text-[10px]">
+                        <button type="button" onClick={() => setDaysOfWeek([0, 1, 2, 3, 4, 5, 6])} className={`px-2 py-0.5 rounded border font-bold ${btnSecondary}`}>All</button>
+                        <button type="button" onClick={() => setDaysOfWeek([1, 2, 3, 4, 5])} className={`px-2 py-0.5 rounded border font-bold ${btnSecondary}`}>Mon–Fri</button>
+                        <button type="button" onClick={() => setDaysOfWeek([6, 0])} className={`px-2 py-0.5 rounded border font-bold ${btnSecondary}`}>Sat &amp; Sun</button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {dayChoices.map(({ d, label }) => {
+                        const active = daysOfWeek.includes(d);
+                        return (
+                          <button
+                            key={d}
+                            type="button"
+                            onClick={() => toggleDayOfWeek(d)}
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition ${
+                              active ? `${btnNavy} border-transparent` : btnSecondary
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Agents Picker */}
+                <div className={`p-4 rounded-xl border space-y-2.5 ${slipCls}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold">2. Select Roster Agents ({selectedKeys.length}/{visibleAgents.length})</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button type="button" onClick={() => setSelectedKeys(visibleAgents.map((a) => getAgentKey(a)))} className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold ${btnSecondary}`}>
+                        Select All
+                      </button>
+                      <button type="button" onClick={() => setSelectedKeys([])} className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold ${btnSecondary}`}>
+                        Clear
+                      </button>
+                      <button type="button" onClick={() => { onClose(); onOpenMembers(); }} className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold ${btnSecondary}`}>
+                        + Add Member
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {visibleAgents.map((ag) => {
+                      const key = getAgentKey(ag);
+                      const checked = selectedKeys.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => toggleAgentKey(key)}
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition flex items-center gap-1.5 ${
+                            checked ? `${btnNavy} border-transparent` : btnSecondary
+                          }`}
+                        >
+                          <span>{checked ? '✓' : '+'}</span>
+                          <span>{ag.empName}</span>
+                          <span className="text-[10px] opacity-75 font-mono">{ag.empId}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {offRosterAdmins.length > 0 && (
+                    <div className={`text-[10px] italic ${mutedInk}`}>
+                      Excluded automatically (Off Roster): {offRosterAdmins.map((a) => a.empName).join(', ')}
+                    </div>
+                  )}
+                </div>
+
+                {/* Shift Code Picker */}
+                <div className={`p-4 rounded-xl border space-y-2.5 ${slipCls}`}>
+                  <span className="block text-xs font-bold">3. Choose Shift Code</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SHIFT_CODES.map((code) => {
+                      const active = shiftCode === code;
+                      return (
+                        <button
+                          key={code}
+                          type="button"
+                          onClick={() => setShiftCode(code)}
+                          className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold transition ${stampBadgeClass(code, isDark)} ${
+                            active ? 'ring-2 ring-amber-400 scale-[1.03]' : 'opacity-80 hover:opacity-100'
+                          }`}
+                        >
+                          {code} <span className="font-normal opacity-80">· {SHIFT_META[code].short}</span>
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setShiftCode('')}
+                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold transition ${btnSecondary} ${
+                        shiftCode === '' ? 'ring-2 ring-amber-400' : 'opacity-80'
+                      }`}
+                    >
+                      Clear Cell (—)
+                    </button>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer pt-1">
+                    <input type="checkbox" checked={onlyEmpty} onChange={(e) => setOnlyEmpty(e.target.checked)} className="rounded" />
+                    <span>Only fill empty cells (keep existing shifts intact)</span>
+                  </label>
+                </div>
+
+                {/* Preview & Apply */}
+                <div className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${slipCls}`}>
+                  <div className="text-xs">
+                    <strong className={inkText}>{manualPreview.willUpdate} cell(s)</strong> will be set to{' '}
+                    <strong>{shiftCode ? `${shiftCode} (${SHIFT_META[shiftCode].short})` : 'Blank'}</strong>
+                    <span className={`ml-1.5 ${mutedInk}`}>
+                      ({selectedKeys.length} agent(s) × {matchingDates.length} date(s){onlyEmpty && manualPreview.skippedFilled > 0 ? ` · ${manualPreview.skippedFilled} existing kept` : ''})
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={onClose} className={`px-4 py-2 rounded-xl border text-xs font-bold ${btnSecondary}`}>Cancel</button>
+                    <button
+                      type="button"
+                      disabled={selectedKeys.length === 0 || matchingDates.length === 0}
+                      onClick={() => {
+                        if (onApplyBulkShifts({ agentKeys: selectedKeys, dates: matchingDates, code: shiftCode, onlyEmpty })) {
+                          onClose();
+                        }
+                      }}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-45 ${btnBurgundy}`}
+                    >
+                      Add to Roster
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === 'paste' && (
+              <div className="space-y-3">
+                <div className={`p-3.5 rounded-xl border space-y-2 ${slipCls}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold">Paste directly from Google Sheets, Excel, or CSV/TSV</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button type="button" onClick={onCopyTemplateTsv} className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold ${btnSecondary}`}>
+                        Copy Month Template
+                      </button>
+                      <button type="button" onClick={handleLoadMatrixExample} className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold ${btnSecondary}`}>
+                        Matrix Example
+                      </button>
+                      <button type="button" onClick={handleLoadListExample} className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold ${btnSecondary}`}>
+                        List Example
+                      </button>
+                    </div>
+                  </div>
+                  <p className={`text-[11px] leading-relaxed ${mutedInk}`}>
+                    Supports <strong>Matrix</strong> (<code>Emp ID | Agent Name | 14/12/2026 | 15/12/2026</code>) and{' '}
+                    <strong>Row List</strong> (<code>Emp ID | Agent Name | Date | Shift</code>). Use <code>CLEAR</code> or <code>-</code> to blank a cell.
+                  </p>
+                  <textarea
+                    rows={7}
+                    value={pasteDraft}
+                    onChange={(e) => setPasteDraft(e.target.value)}
+                    placeholder={'Emp ID\tAgent Name\t14/12/2026\t15/12/2026\nRZP8217\tGoutom Das\tC\tM'}
+                    className={`w-full px-3 py-2.5 rounded-xl border text-xs font-mono outline-none ${inputCls}`}
+                  />
+                </div>
+
+                {/* Live Validation Preview */}
+                {pastePreview && (
+                  <div className={`p-3 rounded-xl border text-xs space-y-1 ${
+                    pastePreview.ok
+                      ? 'bg-emerald-500/12 border-emerald-500/40 text-emerald-900 dark:text-emerald-200'
+                      : 'bg-rose-500/12 border-rose-500/40 text-rose-800 dark:text-rose-200'
+                  }`}>
+                    {pastePreview.ok ? (
+                      <>
+                        <div className="font-bold">
+                          ✓ Ready ({pastePreview.mode === 'list' ? 'Row List' : 'Matrix'}): {pastePreview.updates.length} cell(s) · {pastePreview.matchedRows} roster agent(s) · {pastePreview.dateCount} date(s)
+                        </div>
+                        <div className="text-[11px] opacity-90">
+                          Month page(s): {pastePreview.affectedMonths.map((m) => formatMonthTitle(m)).join(', ')}
+                        </div>
+                        {pastePreview.skippedOffRoster > 0 && (
+                          <div className="text-[11px] font-semibold">
+                            • {pastePreview.skippedOffRoster} Off-Roster Admin row(s) will be skipped automatically.
+                          </div>
+                        )}
+                        {pastePreview.unmatchedCount > 0 && (
+                          <div className="text-[11px] font-semibold flex flex-wrap items-center gap-2">
+                            <span>• {pastePreview.unmatchedCount} unmatched name(s) skipped ({pastePreview.unmatchedSample.join(', ')}).</span>
+                            <button type="button" onClick={() => { onClose(); onOpenMembers(); }} className="underline font-bold">
+                              Add them in Members &amp; Admins
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="font-semibold">{pastePreview.error}</div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={onClose} className={`px-4 py-2 rounded-xl border text-xs font-bold ${btnSecondary}`}>Cancel</button>
+                  <button
+                    type="button"
+                    disabled={!pastePreview || !pastePreview.ok}
+                    onClick={() => {
+                      if (onApplySpreadsheetText(pasteDraft, 'Pasted Roster')) {
+                        setPasteDraft('');
+                        onClose();
+                      }
+                    }}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-45 ${btnBurgundy}`}
+                  >
+                    Apply Pasted Data to Roster
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {tab === 'sheet' && (
+              <div className="space-y-4">
+                <div className={`p-4 rounded-xl border space-y-2.5 ${slipCls}`}>
+                  <div className="text-xs font-bold">Upload Roster File (.csv, .tsv, or .txt)</div>
+                  <p className={`text-[11px] ${mutedInk}`}>
+                    Export your Google Sheet or Excel roster as CSV/TSV and load it straight into the book.
+                  </p>
+                  <button type="button" onClick={onTriggerFileUpload} className={`px-4 py-2 rounded-xl text-xs font-bold ${btnNavy}`}>
+                    Choose CSV / TSV File
+                  </button>
+                </div>
+
+                <div className={`p-4 rounded-xl border space-y-2.5 ${slipCls}`}>
+                  <div className="text-xs font-bold">Sync Directly from Google Sheet Link</div>
+                  <p className={`text-[11px] ${mutedInk}`}>
+                    Make sure sheet sharing is set to <strong>Anyone with the link → Viewer</strong>.
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="url"
+                      value={sheetUrl}
+                      onChange={(e) => setSheetUrl(e.target.value)}
+                      placeholder="https://docs.google.com/spreadsheets/d/..."
+                      className={`flex-1 px-3 py-2 rounded-xl border text-xs outline-none ${inputCls}`}
+                    />
+                    <button type="button" disabled={isSyncing} onClick={handleSyncSheet} className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap ${btnBurgundy}`}>
+                      {isSyncing ? 'Syncing...' : 'Sync Sheet Now'}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <label className="inline-flex items-center gap-2 cursor-pointer font-semibold">
+                      <input type="checkbox" checked={autoSync} onChange={(e) => setAutoSync(e.target.checked)} className="rounded" />
+                      <span>Auto-Sync every 60 seconds</span>
+                    </label>
+                    {sheetUrl.trim() && (
+                      <a href={sheetUrl} target="_blank" rel="noopener noreferrer" className="font-bold text-blue-600 dark:text-blue-400 hover:underline">
+                        Open Sheet ↗
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button type="button" onClick={onClose} className={`px-4 py-2 rounded-xl border text-xs font-bold ${btnSecondary}`}>Close</button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     // React Error Boundary for Clean Recovery
     class DashboardErrorBoundary extends React.Component {
       constructor(props) {
@@ -1363,6 +1902,7 @@
 
       useEffect(() => {
         document.body.className = isDark ? 'theme-dark' : 'theme-light';
+        document.documentElement.classList.toggle('dark', isDark);
         try {
           localStorage.setItem(STORAGE_KEYS.THEME, isDark ? 'dark' : 'light');
         } catch (e) {}
@@ -1532,10 +2072,13 @@
       const [isSyncing, setIsSyncing] = useState(false);
       const fileInputRef = useRef(null);
 
+      const [showAddRosterModal, setShowAddRosterModal] = useState(false);
+      const [addRosterInitialTab, setAddRosterInitialTab] = useState('manual');
+      const [addRosterRangeStart, setAddRosterRangeStart] = useState('');
+      const [addRosterRangeEnd, setAddRosterRangeEnd] = useState('');
       const [showPasscodeModal, setShowPasscodeModal] = useState(false);
       const [newPassInput, setNewPassInput] = useState('');
       const [showNewPass, setShowNewPass] = useState(false);
-
       const [showLogoModal, setShowLogoModal] = useState(false);
       const [logoDraft, setLogoDraft] = useState({ text: 'V', bgColor: '#8c2d3b', imageUrl: '' });
 
@@ -1614,6 +2157,7 @@
             setShowUnlockModal(false);
             setShowMembersModal(false);
             setShowDataModal(false);
+            setShowAddRosterModal(false);
             setShowPasscodeModal(false);
             setShowLogoModal(false);
             setShowRequestModal(false);
@@ -1851,65 +2395,130 @@
         setShowRequestModal(true);
       }, []);
 
-      const handleCellChange = useCallback((agentKey, iso, newCode) => {
-        if (!isAdminUnlocked) return;
-        const ag = agents.find((a) => getAgentKey(a) === agentKey);
-        if (ag && ag.inRoster === false) {
-          showToast(`${ag.empName} is Off Roster and cannot be scheduled.`);
-          return;
+      const openAddRosterModal = useCallback((tab = 'manual', startIso = '', endIso = '') => {
+        const mDates = getMonthDates(selectedMonthIso);
+        const fallbackStart = mDates.length > 0 ? mDates[0].iso : DEFAULT_WEEK_START_ISO;
+        const fallbackEnd = mDates.length > 0 ? mDates[mDates.length - 1].iso : addDaysIso(fallbackStart, 6);
+        setAddRosterInitialTab(tab);
+        setAddRosterRangeStart(startIso || fallbackStart);
+        setAddRosterRangeEnd(endIso || fallbackEnd);
+        setShowAddRosterModal(true);
+      }, [selectedMonthIso]);
+
+      const handleApplyBulkShifts = useCallback(({ agentKeys, dates, code, onlyEmpty }) => {
+        if (!isAdminUnlocked) return false;
+        const allowedKeys = (agentKeys || []).filter((k) => {
+          const ag = agents.find((a) => getAgentKey(a) === k);
+          return ag && ag.inRoster !== false;
+        });
+        if (allowedKeys.length === 0 || !dates || dates.length === 0) {
+          showToast('Please pick at least one roster agent and one date.');
+          return false;
         }
-        pushUndo(`Edit ${agentKey} (${formatIsoToDmy(iso)})`);
+        const pending = [];
+        allowedKeys.forEach((agKey) => {
+          dates.forEach((iso) => {
+            const existing = (cells[agKey] && cells[agKey][iso]) || '';
+            if (onlyEmpty && existing) return;
+            if (existing === code) return;
+            pending.push({ agKey, iso, code });
+          });
+        });
+        if (pending.length === 0) {
+          showToast(onlyEmpty ? 'All matching dates already have shifts (0 empty cells filled).' : 'Selected cells already match that shift code.');
+          return false;
+        }
+        const labelCode = code || 'Clear';
+        const firstIso = dates[0];
+        const lastIso = dates[dates.length - 1];
+        pushUndo(`Add ${labelCode} (${pending.length} cells)`);
         setCells((prev) => {
-          const next = { ...prev };
-          const map = { ...(next[agentKey] || {}) };
-          if (!newCode) delete map[iso];
-          else map[iso] = newCode;
-          next[agentKey] = map;
+          const next = JSON.parse(JSON.stringify(prev));
+          pending.forEach(({ agKey, iso, code: nextCode }) => {
+            if (!next[agKey]) next[agKey] = {};
+            if (nextCode) next[agKey][iso] = nextCode;
+            else delete next[agKey][iso];
+          });
           return next;
         });
-      }, [isAdminUnlocked, agents, pushUndo, showToast]);
+        const now = getIstDateParts(new Date());
+        setLastSyncStr(`Manual entry · ${now.dmy} ${now.timeStr.slice(0, 5)} IST`);
+        const targetMonth = firstIso.slice(0, 7);
+        if (targetMonth && targetMonth !== selectedMonthIso) {
+          setSelectedMonthIso(targetMonth);
+          setOverviewMonthIso(targetMonth);
+        }
+        setRosterWeekFilter('ALL');
+        setActiveTab('Roster');
+        triggerFlip();
+        showToast(`Updated ${pending.length} cell(s) (${labelCode}) for ${allowedKeys.length} agent(s) · ${formatIsoToDmy(firstIso)}${lastIso !== firstIso ? ` – ${formatIsoToDmy(lastIso)}` : ''}.`);
+        return true;
+      }, [isAdminUnlocked, agents, cells, selectedMonthIso, pushUndo, showToast, triggerFlip]);
 
-      const handleOpenUnlock = () => {
-        setUnlockError('');
+      const handleOpenUnlock = useCallback(() => {
+        if (isAdminUnlocked) {
+          setBookMode('open');
+          triggerFlip();
+          return;
+        }
+        const defaultAdmin = adminAgents[0];
+        setUnlockAdminKey(defaultAdmin ? getAgentKey(defaultAdmin) : '');
         setUnlockPassInput('');
         setUnlockShowPass(false);
-        if (adminAgents.length > 0 && !adminAgents.some((a) => getAgentKey(a) === unlockAdminKey)) {
-          setUnlockAdminKey(getAgentKey(adminAgents[0]));
-        }
+        setUnlockError('');
         setShowUnlockModal(true);
-      };
+      }, [isAdminUnlocked, adminAgents, triggerFlip]);
 
       const handleUnlockSubmit = (e) => {
         e.preventDefault();
-        if (unlockPassInput !== sharedPasscode) {
-          setUnlockError('Incorrect Admin passcode. Please try again.');
+        const chosen = adminAgents.find((a) => getAgentKey(a) === unlockAdminKey);
+        if (!chosen) {
+          setUnlockError('Please select a valid Admin account.');
           return;
         }
-        const chosen = adminAgents.find((a) => getAgentKey(a) === unlockAdminKey) || adminAgents[0];
-        if (!chosen) {
-          setUnlockError('No Admin account exists.');
+        if (unlockPassInput.trim() !== sharedPasscode) {
+          setUnlockError('Incorrect passcode. Please check the shared Admin passcode and try again.');
           return;
         }
         setActiveAdminKey(getAgentKey(chosen));
         setIsAdminUnlocked(true);
-        setBookMode('open');
-        setActiveTab('Overview');
         setShowUnlockModal(false);
         setUnlockPassInput('');
         setUnlockError('');
+        setBookMode('open');
+        setActiveTab('Overview');
         triggerFlip();
-        showToast(`Admin Ledger unlocked — ${chosen.empName}`);
+        showToast(`Welcome, ${chosen.empName}. Admin Ledger unlocked.`);
       };
 
-      const handleLock = () => {
+      const handleLock = useCallback(() => {
         setIsAdminUnlocked(false);
         setActiveAdminKey('');
         setAgentBookPage('directory');
         triggerFlip();
-        showToast('Locked back to Agent View-Only Book.');
-      };
+        showToast('Locked — switched back to Agent View-Only book.');
+      }, [triggerFlip, showToast]);
 
-      // Members & Admins Handlers
+      const handleCellChange = useCallback((agentKey, iso, nextCode) => {
+        if (!isAdminUnlocked) return;
+        const ag = agents.find((a) => getAgentKey(a) === agentKey);
+        if (!ag || ag.inRoster === false) {
+          showToast('Off-Roster Admins cannot be scheduled.');
+          return;
+        }
+        const existing = (cells[agentKey] && cells[agentKey][iso]) || '';
+        if (existing === nextCode) return;
+        pushUndo(`${ag.empName} · ${formatIsoToDmy(iso)} (${existing || '—'} → ${nextCode || '—'})`);
+        setCells((prev) => {
+          const next = { ...prev };
+          const row = { ...(next[agentKey] || {}) };
+          if (nextCode) row[iso] = nextCode;
+          else delete row[iso];
+          next[agentKey] = row;
+          return next;
+        });
+      }, [isAdminUnlocked, agents, cells, pushUndo, showToast]);
+
       const handleAddMember = (e) => {
         e.preventDefault();
         const empName = newMemberName.trim();
@@ -2168,17 +2777,24 @@
         });
         const now = getIstDateParts(new Date());
         setLastSyncStr(`${now.dmy} ${now.timeStr} IST`);
-        const skipNote = res.skippedOffRoster > 0 ? ` (${res.skippedOffRoster} Off-Roster Admin skipped)` : '';
-        showToast(`Synced ${res.matchedRows} agents × ${res.dateCount} dates${skipNote}.`);
+        if (Array.isArray(res.affectedMonths) && res.affectedMonths.length > 0 && !res.affectedMonths.includes(selectedMonthIso)) {
+          const jumpMonth = res.affectedMonths[res.affectedMonths.length - 1];
+          setSelectedMonthIso(jumpMonth);
+          setOverviewMonthIso(jumpMonth);
+          setRosterWeekFilter('ALL');
+        }
+        const skipNote = res.skippedOffRoster > 0 ? ` · ${res.skippedOffRoster} Off-Roster skipped` : '';
+        const missNote = res.unmatchedCount > 0 ? ` · ${res.unmatchedCount} unmatched skipped` : '';
+        showToast(`Added ${res.updates.length} cell(s) (${res.matchedRows} agents × ${res.dateCount} dates)${skipNote}${missNote}.`);
         return true;
-      }, [agents, pushUndo, showToast]);
+      }, [agents, pushUndo, showToast, selectedMonthIso]);
 
       const handleSyncSheet = useCallback(async () => {
-        if (!sheetUrl.trim()) {
-          showToast('Paste your Google Sheet link inside Sheet & Data first.');
+        const csvUrl = convertSheetUrlToCsv(sheetUrl);
+        if (!csvUrl) {
+          showToast('Please paste your Google Sheet link first.');
           return;
         }
-        const csvUrl = convertSheetUrlToCsv(sheetUrl);
         setIsSyncing(true);
         try {
           const resp = await fetch(csvUrl, { cache: 'no-store' });
@@ -2562,6 +3178,9 @@
                 {isAdminUnlocked && (
                   <div className="space-y-2.5">
                     <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" onClick={() => openAddRosterModal('manual')} className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${btnBurgundy}`}>
+                        + Add Roster Data
+                      </button>
                       <button type="button" onClick={() => setShowDataModal(true)} className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${btnNavy}`}>
                         Sheet &amp; Data
                       </button>
@@ -3184,6 +3803,15 @@
                               <h2 className="font-serif text-2xl sm:text-3xl font-bold">Roster Ledger — {formatMonthTitle(selectedMonthIso)}</h2>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
+                              <button type="button" onClick={() => openAddRosterModal('manual')} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${btnBurgundy}`}>
+                                + Add Roster Data
+                              </button>
+                              <button type="button" onClick={() => openAddRosterModal('paste')} className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition ${btnSecondary}`}>
+                                Paste / Import
+                              </button>
+                              <button type="button" onClick={() => setShowMembersModal(true)} className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition ${btnSecondary}`}>
+                                + Add Member
+                              </button>
                               {offRosterAdmins.length > 0 && (
                                 <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${ruleLine} ${mutedInk}`}>
                                   Off Roster: {offRosterAdmins.map((a) => a.empName).join(', ')}
@@ -3205,6 +3833,26 @@
                           />
 
                           <ShiftLegendBar isDark={isDark} mutedInk={mutedInk} />
+
+                          {rosterMonthAgentTotals.recorded === 0 && (
+                            <div className={`p-4 rounded-2xl border border-dashed flex flex-wrap items-center justify-between gap-3 ${ruleLine} ${slipCls}`}>
+                              <div>
+                                <div className="font-serif text-sm font-bold">No roster data recorded for {formatMonthTitle(selectedMonthIso)} yet</div>
+                                <p className={`text-[11px] ${mutedInk}`}>Add shifts manually for any date range, paste rows from Google Sheets/Excel, or auto-draft this month.</p>
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                <button type="button" onClick={() => openAddRosterModal('manual')} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold ${btnBurgundy}`}>
+                                  + Add Roster Data
+                                </button>
+                                <button type="button" onClick={() => openAddRosterModal('paste')} className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${btnSecondary}`}>
+                                  Paste from Sheet
+                                </button>
+                                <button type="button" onClick={() => { setPlanStartIso(getMondayIso(selectedMonthDates[0].iso)); setActiveTab('Plan'); triggerFlip(); }} className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${btnSecondary}`}>
+                                  Auto-Plan Month →
+                                </button>
+                              </div>
+                            </div>
+                          )}
 
                           {/* Individual Month Summary Table */}
                           <section className={`p-4 rounded-2xl border space-y-3 ${slipCls}`}>
@@ -3320,69 +3968,120 @@
                               <section key={wk.weekNum} className={`rounded-2xl border overflow-hidden ${slipCls}`}>
                                 <div className={`px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 ${ruleLine} ${isDark ? 'bg-[#101626]' : 'bg-[#f1e7d4]'}`}>
                                   <div className="font-serif font-bold text-base">{wk.label}</div>
-                                  <div className={`text-[11px] font-mono ${mutedInk}`}>{wk.rangeDmy}</div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <div className={`text-[11px] font-mono ${mutedInk}`}>{wk.rangeDmy}</div>
+                                    <button
+                                      type="button"
+                                      onClick={() => openAddRosterModal('manual', wk.dates[0].iso, wk.dates[wk.dates.length - 1].iso)}
+                                      className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold transition ${btnSecondary}`}
+                                    >
+                                      + Fill Week
+                                    </button>
+                                  </div>
                                 </div>
                                 <div className="overflow-x-auto">
                                   <table className="w-full text-xs border-collapse">
                                     <thead>
-                                      <tr className={`border-b ${ruleLine}`}>
-                                        <th className={`py-2 px-3 text-left font-serif font-bold min-w-[175px] ${isDark ? 'sticky-col-dark' : 'sticky-col-light'}`}>Agent</th>
-                                        {wk.dates.map((d) => (
-                                          <th key={d.iso} scope="col" className={`py-2 px-1.5 text-center font-bold min-w-[88px] ${d.isWeekend ? (isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]') : ''}`}>
-                                            <div>{d.dayShort}</div>
-                                            <div className={`text-[10px] font-mono font-normal ${mutedInk}`}>{d.dmy}</div>
-                                          </th>
-                                        ))}
-                                        <th className="py-2 px-3 text-center font-bold whitespace-nowrap">M · C · TR · WO</th>
+                                      <tr className={`border-b-2 ${ruleLine} ${isDark ? 'bg-[#121a2d]' : 'bg-[#f6eedf]'}`}>
+                                        <th className={`py-2 px-3 text-left font-serif font-bold min-w-[170px] ${isDark ? 'sticky-col-dark' : 'sticky-col-light'}`}>
+                                          Agent
+                                        </th>
+                                        {wk.dates.map((d) => {
+                                          const isToday = d.iso === istNow.iso;
+                                          return (
+                                            <th
+                                              key={d.iso}
+                                              className={`py-2 px-1.5 text-center font-bold min-w-[92px] ${isToday ? (isDark ? 'bg-[#e2b765]/15' : 'bg-[#f4e4bf]') : ''}`}
+                                            >
+                                              <div className={`text-[10px] uppercase tracking-wider ${d.isWeekend ? (isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]') : mutedInk}`}>
+                                                {d.dayShort}{isToday ? ' · TODAY' : ''}
+                                              </div>
+                                              <div className="font-mono text-[11px]">{d.dmy}</div>
+                                            </th>
+                                          );
+                                        })}
+                                        <th className="py-2 px-3 text-center font-bold whitespace-nowrap min-w-[130px]">
+                                          Week Summary
+                                        </th>
                                       </tr>
                                     </thead>
                                     <tbody>
                                       {visibleAgents.map((ag) => {
                                         const key = getAgentKey(ag);
-                                        const wSt = calcAgentStatsForDates(cells, key, wk.dates.map((d) => d.iso));
+                                        const wkSt = calcAgentStatsForDates(cells, key, wk.dates.map((d) => d.iso));
                                         return (
                                           <tr key={key} className={`border-b ${ruleLine}`}>
                                             <td className={`py-2 px-3 whitespace-nowrap ${isDark ? 'sticky-col-dark' : 'sticky-col-light'}`}>
                                               <button
                                                 type="button"
                                                 onClick={() => openAgentDatesView(key)}
-                                                title="Click to view individual dates (Checker, Maker, PL, SL, WO, Sat/Sun WO)"
-                                                className="text-left group focus:outline-none"
+                                                className="text-left group"
+                                                title="Click to view individual dates"
                                               >
                                                 <div className="font-serif font-bold group-hover:underline">{ag.empName}</div>
-                                                <div className={`text-[10px] font-mono ${mutedInk}`}>{ag.empId}{normalizeRole(ag.role) === 'Admin' ? ' · Admin' : ''}</div>
+                                                <div className={`text-[10px] font-mono ${mutedInk}`}>{ag.empId}</div>
                                               </button>
                                             </td>
                                             {wk.dates.map((d) => {
-                                              const val = getCell(key, d.iso);
+                                              const code = getCell(key, d.iso);
+                                              const isToday = d.iso === istNow.iso;
                                               return (
-                                                <td key={d.iso} className="py-1.5 px-1 text-center">
+                                                <td
+                                                  key={d.iso}
+                                                  className={`py-1.5 px-1.5 text-center ${isToday ? (isDark ? 'bg-[#e2b765]/10' : 'bg-[#f4e4bf]/55') : ''}`}
+                                                >
                                                   <select
                                                     aria-label={`${ag.empName} shift on ${d.dmy}`}
-                                                    value={val}
+                                                    value={code}
                                                     onChange={(e) => handleCellChange(key, d.iso, e.target.value)}
-                                                    className={`w-full max-w-[82px] px-1.5 py-1 rounded-lg border text-[11px] font-bold text-center outline-none cursor-pointer ${stampBadgeClass(val, isDark)}`}
+                                                    className={`w-full px-1.5 py-1 rounded-lg border text-xs font-extrabold text-center outline-none cursor-pointer transition ${stampBadgeClass(code, isDark)}`}
                                                   >
                                                     <option value="">—</option>
-                                                    {SHIFT_CODES.map((code) => (
-                                                      <option key={code} value={code}>
-                                                        {code === 'C' ? 'C (Checker)' : code}
-                                                      </option>
+                                                    {SHIFT_CODES.map((c) => (
+                                                      <option key={c} value={c}>{c} · {SHIFT_META[c].short}</option>
                                                     ))}
                                                   </select>
                                                 </td>
                                               );
                                             })}
-                                            <td className={`py-2 px-3 text-center font-mono text-[11px] font-semibold whitespace-nowrap ${mutedInk}`}>
-                                              <span className="text-emerald-700 dark:text-emerald-400">{wSt.maker}</span> ·{' '}
-                                              <span className="text-amber-700 dark:text-amber-400">{wSt.checker}</span> ·{' '}
-                                              <span className="text-sky-700 dark:text-sky-400">{wSt.tr}</span> ·{' '}
-                                              <span>{wSt.wo}</span>
+                                            <td className="py-2 px-3 text-center whitespace-nowrap text-[11px] font-bold">
+                                              <span className="text-emerald-700 dark:text-emerald-400">{wkSt.maker}M</span>
+                                              <span className={`mx-1 ${mutedInk}`}>·</span>
+                                              <span className="text-amber-700 dark:text-amber-400">{wkSt.checker}C</span>
+                                              <span className={`mx-1 ${mutedInk}`}>·</span>
+                                              <span className="text-sky-700 dark:text-sky-400">{wkSt.tr}TR</span>
+                                              <span className={`mx-1 ${mutedInk}`}>·</span>
+                                              <span>{wkSt.wo}WO</span>
                                             </td>
                                           </tr>
                                         );
                                       })}
                                     </tbody>
+                                    <tfoot>
+                                      <tr className={`border-t-2 font-bold ${ruleLine} ${isDark ? 'bg-[#101626]' : 'bg-[#f1e7d4]'}`}>
+                                        <td className="py-2 px-3 font-serif text-[11px] uppercase">Daily HC / M · C · WO</td>
+                                        {wk.dates.map((d) => {
+                                          let hc = 0, m = 0, c = 0, wo = 0;
+                                          visibleAgents.forEach((ag) => {
+                                            const code = getCell(ag, d.iso);
+                                            if (isWorkingCode(code)) hc += 1;
+                                            else if (code === 'HD') hc += 0.5;
+                                            if (code === 'M' || code === 'P') m += 1;
+                                            if (code === 'C') c += 1;
+                                            if (code === 'WO') wo += 1;
+                                          });
+                                          return (
+                                            <td key={d.iso} className="py-2 px-1.5 text-center whitespace-nowrap">
+                                              <div className={`text-xs font-extrabold ${hc < 4 && (m + c + wo) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-blue-400'}`}>
+                                                {hc} HC
+                                              </div>
+                                              <div className={`text-[9px] font-semibold ${mutedInk}`}>{m}M · {c}C · {wo}WO</div>
+                                            </td>
+                                          );
+                                        })}
+                                        <td className="py-2 px-3 text-center text-[10px] opacity-75">Min HC: 4</td>
+                                      </tr>
+                                    </tfoot>
                                   </table>
                                 </div>
                               </section>
@@ -3393,13 +4092,13 @@
 
                       {/* DAILY COUNTS */}
                       {activeTab === 'Daily' && (
-                        <div className="p-5 sm:p-7 space-y-4">
-                          <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="p-5 sm:p-7 space-y-5">
+                          <div className={`pb-4 border-b ${ruleLine} flex flex-wrap items-center justify-between gap-3`}>
                             <div>
                               <div className={`text-[11px] uppercase tracking-[0.2em] font-bold ${mutedInk}`}>Daily Counts · Page {activeMonthNum} of 12</div>
-                              <h2 className="font-serif text-2xl font-bold">Daily Headcount Ledger — {formatMonthTitle(selectedMonthIso)}</h2>
+                              <h2 className="font-serif text-2xl sm:text-3xl font-bold">Daily Headcount Ledger — {formatMonthTitle(selectedMonthIso)}</h2>
                             </div>
-                            <div className="flex gap-1.5">
+                            <div className="flex items-center gap-2">
                               <button type="button" onClick={() => handleSelectMonthPage(shiftMonthIso(selectedMonthIso, -1))} className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold ${btnSecondary}`}>← Prev</button>
                               <button type="button" onClick={() => handleSelectMonthPage(shiftMonthIso(selectedMonthIso, 1))} className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold ${btnSecondary}`}>Next →</button>
                             </div>
@@ -3415,11 +4114,11 @@
                             mutedInk={mutedInk}
                           />
 
-                          <div className={`rounded-2xl border overflow-x-auto ${slipCls}`}>
+                          <section className={`p-4 rounded-2xl border overflow-x-auto ${slipCls}`}>
                             <table className="w-full text-xs border-collapse">
                               <thead>
                                 <tr className={`border-b-2 ${ruleLine} ${isDark ? 'bg-[#101626]' : 'bg-[#f1e7d4]'}`}>
-                                  <th className="py-2.5 px-3 text-left font-serif font-bold">Date (dd/mm/yyyy)</th>
+                                  <th className="py-2.5 px-3 text-left font-serif font-bold min-w-[160px]">Day &amp; Date (dd/mm/yyyy)</th>
                                   <th className="py-2.5 px-2 text-center font-bold text-blue-600 dark:text-blue-400">HC</th>
                                   <th className="py-2.5 px-2 text-center font-bold text-emerald-700 dark:text-emerald-400">Maker</th>
                                   <th className="py-2.5 px-2 text-center font-bold text-amber-700 dark:text-amber-400">Checker</th>
@@ -3434,17 +4133,31 @@
                               </thead>
                               <tbody>
                                 {dailyCountRows.map((r) => {
-                                  const lowHc = r.hc > 0 && r.hc < 4;
+                                  const hasAny = (r.hc + r.wo + r.sl + r.pl + r.hd + r.mh + r.oh) > 0;
+                                  const isLowHc = hasAny && r.hc < 4;
                                   return (
-                                    <tr key={r.iso} className={`border-b ${ruleLine} ${r.isToday ? (isDark ? 'bg-[#e2b765]/12' : 'bg-[#f4e4bf]') : ''}`}>
+                                    <tr
+                                      key={r.iso}
+                                      className={`border-b ${ruleLine} ${
+                                        r.isToday
+                                          ? (isDark ? 'bg-[#e2b765]/15' : 'bg-[#f4e4bf]')
+                                          : isLowHc
+                                            ? (isDark ? 'bg-rose-500/10' : 'bg-rose-50/70')
+                                            : ''
+                                      }`}
+                                    >
                                       <td className="py-2 px-3 font-semibold whitespace-nowrap">
                                         <span className={r.isWeekend ? (isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]') : ''}>
                                           {r.dayShort}, {r.dmy}
                                         </span>
-                                        {r.isToday && <span className="ml-2 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-400 text-stone-900">TODAY</span>}
-                                        {lowHc && <span className="ml-2 px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300">Low HC</span>}
+                                        {r.isToday && (
+                                          <span className="ml-2 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-400 text-stone-900">TODAY</span>
+                                        )}
+                                        {isLowHc && !r.isToday && (
+                                          <span className="ml-2 px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300">Low HC</span>
+                                        )}
                                       </td>
-                                      <td className="py-2 px-2 text-center font-extrabold text-blue-600 dark:text-blue-400">{r.hc}</td>
+                                      <td className={`py-2 px-2 text-center font-extrabold ${isLowHc ? 'text-rose-600 dark:text-rose-400' : 'text-blue-600 dark:text-blue-400'}`}>{r.hc}</td>
                                       <td className="py-2 px-2 text-center font-bold text-emerald-700 dark:text-emerald-400">{r.maker}</td>
                                       <td className="py-2 px-2 text-center font-bold text-amber-700 dark:text-amber-400">{r.checker}</td>
                                       <td className="py-2 px-2 text-center font-bold text-sky-700 dark:text-sky-400">{r.tr}</td>
@@ -3474,40 +4187,37 @@
                                 </tr>
                               </tfoot>
                             </table>
-                          </div>
+                          </section>
                         </div>
                       )}
 
-                      {/* INDIVIDUAL AGENT 12-PAGE YEAR BOOK & DATE-ONLY REPORT */}
+                      {/* INDIVIDUAL AGENT REPORT (12 MONTHLY PAGES / YEAR + DATES ONLY) */}
                       {activeTab === 'Individual' && (
                         <div className="p-5 sm:p-7 space-y-5">
                           <div className={`pb-4 border-b ${ruleLine} flex flex-wrap items-center justify-between gap-3`}>
                             <div>
-                              <div className={`text-[11px] uppercase tracking-[0.2em] font-bold ${mutedInk}`}>Individual Agent Report</div>
+                              <div className={`text-[11px] uppercase tracking-[0.2em] font-bold ${mutedInk}`}>Individual Report · {selectedYear}</div>
                               <h2 className="font-serif text-2xl sm:text-3xl font-bold">
                                 {individualSelectedAgentYear
-                                  ? `${individualSelectedAgentYear.agent.empName} — ${selectedYear} (12 Pages)`
-                                  : `Individual Year Book — ${selectedYear}`}
+                                  ? `${individualSelectedAgentYear.agent.empName} — 12 Monthly Pages`
+                                  : `All Agents Yearly Ledger — ${selectedYear}`}
                               </h2>
-                              <p className={`text-xs mt-1 ${mutedInk}`}>
-                                Click any agent name to view <strong>individual dates only</strong> for <strong>Checker, Maker, Total M+C, PL, SL, WO &amp; Sat/Sun WO</strong>, plus full 12-month totals for all agents.
-                              </p>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
                               <select
-                                aria-label="Filter by individual agent"
+                                aria-label="Select individual agent"
                                 value={selectedIndividualAgentKey}
-                                onChange={(e) => { setSelectedIndividualAgentKey(e.target.value); setDateOnlyFilter('all'); triggerFlip(); }}
-                                className={`px-3.5 py-2 rounded-xl border text-xs font-bold outline-none ${inputCls}`}
+                                onChange={(e) => { setSelectedIndividualAgentKey(e.target.value); setDateOnlyFilter('all'); }}
+                                className={`px-3 py-1.5 rounded-xl border text-xs font-bold outline-none ${inputCls}`}
                               >
-                                <option value="">All Agents ({selectedYear} Overview)</option>
+                                <option value="">All Agents Comparison</option>
                                 {visibleAgents.map((ag) => (
                                   <option key={getAgentKey(ag)} value={getAgentKey(ag)}>
                                     {ag.empName} ({ag.empId})
                                   </option>
                                 ))}
                               </select>
-                              <button type="button" onClick={handleDownloadIndividualYearCsv} className={`px-3.5 py-2 rounded-xl text-xs font-bold border ${btnSecondary}`}>
+                              <button type="button" onClick={handleDownloadIndividualYearCsv} className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${btnSecondary}`}>
                                 ↓ Export CSV
                               </button>
                             </div>
@@ -3523,25 +4233,35 @@
                             mutedInk={mutedInk}
                           />
 
-                          {/* Selected Agent Detail: 12-Month Breakdown + Date-Only Panel */}
+                          {/* Selected Agent: Individual Dates Only Panel + 12-Month Breakdown */}
                           {individualSelectedAgentYear && (
                             <section ref={individualDetailRef} className={`p-4 sm:p-5 rounded-2xl border space-y-5 ${slipCls}`}>
-                              <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-current/10">
                                 <div>
-                                  <h3 className="font-serif text-lg font-bold">
-                                    {individualSelectedAgentYear.agent.empName} ({individualSelectedAgentYear.agent.empId}) — {selectedYear} Breakdown
-                                  </h3>
-                                  <p className={`text-[11px] ${mutedInk}`}>
-                                    Active in {individualSelectedAgentYear.activeMonthsCount}/12 monthly pages. Click any month row to edit it inside Roster Ledger.
-                                  </p>
+                                  <div className="font-serif text-lg font-bold flex flex-wrap items-center gap-2">
+                                    <span>{individualSelectedAgentYear.agent.empName}</span>
+                                    <span className={`text-xs font-mono font-normal ${mutedInk}`}>{individualSelectedAgentYear.agent.empId}</span>
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${ruleLine} ${mutedInk}`}>
+                                      {individualSelectedAgentYear.activeMonthsCount}/12 active pages
+                                    </span>
+                                  </div>
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedIndividualAgentKey('')}
-                                  className={`px-3 py-1 rounded-lg border text-xs font-bold ${btnSecondary}`}
-                                >
-                                  Clear Selection
-                                </button>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => openRequestModalWithType('SL', individualSelectedAgentYear.key)}
+                                    className="px-3 py-1 rounded-lg text-[11px] font-bold bg-rose-700 hover:bg-rose-600 text-white"
+                                  >
+                                    + SL Slip
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedIndividualAgentKey('')}
+                                    className={`px-3 py-1 rounded-lg border text-[11px] font-bold ${btnSecondary}`}
+                                  >
+                                    × Close Detail
+                                  </button>
+                                </div>
                               </div>
 
                               <AgentDateOnlyPanel
@@ -3559,116 +4279,122 @@
                                 mutedInk={mutedInk}
                                 inkText={inkText}
                                 ruleLine={ruleLine}
-                                slipCls={slipCls}
+                                slipCls={isDark ? 'bg-[#121a2d] border-[#2c3b5a]' : 'bg-[#fbf6ea] border-[#d7c6a9]'}
                                 btnSecondary={btnSecondary}
                                 btnNavy={btnNavy}
                               />
 
-                              <div className="overflow-x-auto pt-2 border-t border-dashed border-stone-400/40">
-                                <div className="font-serif text-sm font-bold mb-2">12 Monthly Pages Summary ({selectedYear})</div>
-                                <table className="w-full text-xs border-collapse">
-                                  <thead>
-                                    <tr className={`border-b-2 ${ruleLine}`}>
-                                      <th className="py-2 px-3 text-left font-serif font-bold">Page / Month</th>
-                                      <th className="py-2 px-2 text-center font-bold text-blue-600 dark:text-blue-400">HC</th>
-                                      <th className="py-2 px-2 text-center font-bold text-emerald-700 dark:text-emerald-400">Maker</th>
-                                      <th className="py-2 px-2 text-center font-bold text-amber-700 dark:text-amber-400">Checker</th>
-                                      <th className="py-2 px-2 text-center font-bold text-indigo-700 dark:text-indigo-400 whitespace-nowrap">M+C Total</th>
-                                      <th className="py-2 px-2 text-center font-bold">WO</th>
-                                      <th className={`py-2 px-2 text-center font-bold whitespace-nowrap ${isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]'}`}>Sat/Sun WO</th>
-                                      <th className="py-2 px-2 text-center font-bold text-rose-700 dark:text-rose-400">SL</th>
-                                      <th className="py-2 px-2 text-center font-bold text-violet-700 dark:text-violet-400">PL</th>
-                                      <th className="py-2 px-2 text-center font-bold text-orange-700 dark:text-orange-400">HD</th>
-                                      <th className="py-2 px-2 text-center font-bold text-fuchsia-700 dark:text-fuchsia-400">MH</th>
-                                      <th className="py-2 px-2 text-center font-bold text-cyan-700 dark:text-cyan-400">OH</th>
-                                      <th className="py-2 px-2 text-center font-bold text-sky-700 dark:text-sky-400">Training</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {individualSelectedAgentYear.pages.map((p) => (
-                                      <tr
-                                        key={p.monthIso}
-                                        onClick={() => { handleSelectMonthPage(p.monthIso); setActiveTab('Roster'); }}
-                                        title="Click to open and edit this month in Roster Ledger"
-                                        className={`border-b cursor-pointer transition ${ruleLine} ${isDark ? 'hover:bg-white/5' : 'hover:bg-[#efe4ce]'}`}
-                                      >
-                                        <td className="py-2 px-3 font-semibold whitespace-nowrap">Pg {p.monthNum} · {p.full}</td>
-                                        <td className="py-2 px-2 text-center font-extrabold text-blue-600 dark:text-blue-400">{p.stats.hc}</td>
-                                        <td className="py-2 px-2 text-center font-bold text-emerald-700 dark:text-emerald-400">{p.stats.maker}</td>
-                                        <td className="py-2 px-2 text-center font-bold text-amber-700 dark:text-amber-400">{p.stats.checker}</td>
-                                        <td className="py-2 px-2 text-center font-extrabold text-indigo-700 dark:text-indigo-400">{p.stats.mcTotal}</td>
-                                        <td className="py-2 px-2 text-center font-bold">{p.stats.wo}</td>
-                                        <td className={`py-2 px-2 text-center font-bold whitespace-nowrap ${isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]'}`}>
-                                          {p.stats.weekendWo}
-                                          {p.stats.weekendWo > 0 && <span className={`ml-1 text-[9px] ${mutedInk}`}>({p.stats.satWo}S/{p.stats.sunWo}U)</span>}
-                                        </td>
-                                        <td className="py-2 px-2 text-center font-bold text-rose-700 dark:text-rose-400">{p.stats.sl}</td>
-                                        <td className="py-2 px-2 text-center font-bold text-violet-700 dark:text-violet-400">{p.stats.pl}</td>
-                                        <td className="py-2 px-2 text-center font-bold text-orange-700 dark:text-orange-400">{p.stats.hd}</td>
-                                        <td className="py-2 px-2 text-center font-bold text-fuchsia-700 dark:text-fuchsia-400">{p.stats.mh}</td>
-                                        <td className="py-2 px-2 text-center font-bold text-cyan-700 dark:text-cyan-400">{p.stats.oh}</td>
-                                        <td className="py-2 px-2 text-center font-bold text-sky-700 dark:text-sky-400">{p.stats.tr}</td>
+                              <div className="space-y-2 pt-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <h4 className="font-serif text-base font-bold">12-Month Breakdown ({selectedYear})</h4>
+                                  <span className={`text-[11px] ${mutedInk}`}>Click any month row to edit it in Roster Ledger</span>
+                                </div>
+                                <div className="overflow-x-auto">
+                                  <table className="w-full text-xs border-collapse">
+                                    <thead>
+                                      <tr className={`border-b-2 ${ruleLine}`}>
+                                        <th className="py-2 px-2.5 text-left font-serif font-bold">Page / Month</th>
+                                        <th className="py-2 px-1.5 text-center font-bold text-blue-600 dark:text-blue-400">HC</th>
+                                        <th className="py-2 px-1.5 text-center font-bold text-emerald-700 dark:text-emerald-400">Maker</th>
+                                        <th className="py-2 px-1.5 text-center font-bold text-amber-700 dark:text-amber-400">Checker</th>
+                                        <th className="py-2 px-1.5 text-center font-bold text-indigo-700 dark:text-indigo-400 whitespace-nowrap">M+C</th>
+                                        <th className="py-2 px-1.5 text-center font-bold">WO</th>
+                                        <th className={`py-2 px-1.5 text-center font-bold whitespace-nowrap ${isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]'}`}>Sat/Sun</th>
+                                        <th className="py-2 px-1.5 text-center font-bold text-rose-700 dark:text-rose-400">SL</th>
+                                        <th className="py-2 px-1.5 text-center font-bold text-violet-700 dark:text-violet-400">PL</th>
+                                        <th className="py-2 px-1.5 text-center font-bold text-orange-700 dark:text-orange-400">HD</th>
+                                        <th className="py-2 px-1.5 text-center font-bold text-fuchsia-700 dark:text-fuchsia-400">MH</th>
+                                        <th className="py-2 px-1.5 text-center font-bold text-cyan-700 dark:text-cyan-400">OH</th>
+                                        <th className="py-2 px-1.5 text-center font-bold text-sky-700 dark:text-sky-400">TR</th>
                                       </tr>
-                                    ))}
-                                  </tbody>
-                                  <tfoot>
-                                    <tr className={`font-extrabold border-t-2 ${ruleLine} ${isDark ? 'bg-[#101626]' : 'bg-[#f1e7d4]'}`}>
-                                      <td className="py-2.5 px-3 font-serif uppercase">Year Total</td>
-                                      <td className="py-2.5 px-2 text-center text-blue-600 dark:text-blue-400">{individualSelectedAgentYear.total.hc}</td>
-                                      <td className="py-2.5 px-2 text-center text-emerald-700 dark:text-emerald-400">{individualSelectedAgentYear.total.maker}</td>
-                                      <td className="py-2.5 px-2 text-center text-amber-700 dark:text-amber-400">{individualSelectedAgentYear.total.checker}</td>
-                                      <td className="py-2.5 px-2 text-center text-indigo-700 dark:text-indigo-400">{individualSelectedAgentYear.total.mcTotal}</td>
-                                      <td className="py-2.5 px-2 text-center">{individualSelectedAgentYear.total.wo}</td>
-                                      <td className={`py-2.5 px-2 text-center whitespace-nowrap ${isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]'}`}>
-                                        {individualSelectedAgentYear.total.weekendWo}
-                                        {individualSelectedAgentYear.total.weekendWo > 0 && (
-                                          <span className={`ml-1 text-[9px] font-semibold ${mutedInk}`}>
-                                            ({individualSelectedAgentYear.total.satWo}S/{individualSelectedAgentYear.total.sunWo}U)
-                                          </span>
-                                        )}
-                                      </td>
-                                      <td className="py-2.5 px-2 text-center text-rose-700 dark:text-rose-400">{individualSelectedAgentYear.total.sl}</td>
-                                      <td className="py-2.5 px-2 text-center text-violet-700 dark:text-violet-400">{individualSelectedAgentYear.total.pl}</td>
-                                      <td className="py-2.5 px-2 text-center text-orange-700 dark:text-orange-400">{individualSelectedAgentYear.total.hd}</td>
-                                      <td className="py-2.5 px-2 text-center text-fuchsia-700 dark:text-fuchsia-400">{individualSelectedAgentYear.total.mh}</td>
-                                      <td className="py-2.5 px-2 text-center text-cyan-700 dark:text-cyan-400">{individualSelectedAgentYear.total.oh}</td>
-                                      <td className="py-2.5 px-2 text-center text-sky-700 dark:text-sky-400">{individualSelectedAgentYear.total.tr}</td>
-                                    </tr>
-                                  </tfoot>
-                                </table>
+                                    </thead>
+                                    <tbody>
+                                      {individualSelectedAgentYear.pages.map((p) => (
+                                        <tr
+                                          key={p.monthIso}
+                                          onClick={() => { handleSelectMonthPage(p.monthIso); setActiveTab('Roster'); }}
+                                          className={`border-b cursor-pointer transition ${ruleLine} ${p.monthIso === selectedMonthIso ? (isDark ? 'bg-[#e2b765]/15' : 'bg-[#efe4ce]') : (isDark ? 'hover:bg-white/5' : 'hover:bg-[#f4ecdc]')}`}
+                                        >
+                                          <td className="py-2 px-2.5 font-semibold whitespace-nowrap">Pg {p.monthNum} · {p.full}</td>
+                                          <td className="py-2 px-1.5 text-center font-extrabold text-blue-600 dark:text-blue-400">{p.stats.hc}</td>
+                                          <td className="py-2 px-1.5 text-center font-bold text-emerald-700 dark:text-emerald-400">{p.stats.maker}</td>
+                                          <td className="py-2 px-1.5 text-center font-bold text-amber-700 dark:text-amber-400">{p.stats.checker}</td>
+                                          <td className="py-2 px-1.5 text-center font-extrabold text-indigo-700 dark:text-indigo-400">{p.stats.mcTotal}</td>
+                                          <td className="py-2 px-1.5 text-center font-bold">{p.stats.wo}</td>
+                                          <td className={`py-2 px-1.5 text-center font-bold whitespace-nowrap ${isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]'}`}>
+                                            {p.stats.weekendWo}
+                                            {p.stats.weekendWo > 0 && <span className={`ml-1 text-[9px] font-semibold ${mutedInk}`}>({p.stats.satWo}S/{p.stats.sunWo}U)</span>}
+                                          </td>
+                                          <td className="py-2 px-1.5 text-center font-bold text-rose-700 dark:text-rose-400">{p.stats.sl}</td>
+                                          <td className="py-2 px-1.5 text-center font-bold text-violet-700 dark:text-violet-400">{p.stats.pl}</td>
+                                          <td className="py-2 px-1.5 text-center font-bold text-orange-700 dark:text-orange-400">{p.stats.hd}</td>
+                                          <td className="py-2 px-1.5 text-center font-bold text-fuchsia-700 dark:text-fuchsia-400">{p.stats.mh}</td>
+                                          <td className="py-2 px-1.5 text-center font-bold text-cyan-700 dark:text-cyan-400">{p.stats.oh}</td>
+                                          <td className="py-2 px-1.5 text-center font-bold text-sky-700 dark:text-sky-400">{p.stats.tr}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                    <tfoot>
+                                      <tr className={`font-extrabold border-t-2 ${ruleLine} ${isDark ? 'bg-[#101626]' : 'bg-[#f1e7d4]'}`}>
+                                        <td className="py-2.5 px-2.5 font-serif uppercase">Year Total</td>
+                                        <td className="py-2.5 px-1.5 text-center text-blue-600 dark:text-blue-400">{individualSelectedAgentYear.total.hc}</td>
+                                        <td className="py-2.5 px-1.5 text-center text-emerald-700 dark:text-emerald-400">{individualSelectedAgentYear.total.maker}</td>
+                                        <td className="py-2.5 px-1.5 text-center text-amber-700 dark:text-amber-400">{individualSelectedAgentYear.total.checker}</td>
+                                        <td className="py-2.5 px-1.5 text-center text-indigo-700 dark:text-indigo-400">{individualSelectedAgentYear.total.mcTotal}</td>
+                                        <td className="py-2.5 px-1.5 text-center">{individualSelectedAgentYear.total.wo}</td>
+                                        <td className={`py-2.5 px-1.5 text-center whitespace-nowrap ${isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]'}`}>
+                                          {individualSelectedAgentYear.total.weekendWo}
+                                          {individualSelectedAgentYear.total.weekendWo > 0 && (
+                                            <span className={`ml-1 text-[9px] font-semibold ${mutedInk}`}>
+                                              ({individualSelectedAgentYear.total.satWo}S/{individualSelectedAgentYear.total.sunWo}U)
+                                            </span>
+                                          )}
+                                        </td>
+                                        <td className="py-2.5 px-1.5 text-center text-rose-700 dark:text-rose-400">{individualSelectedAgentYear.total.sl}</td>
+                                        <td className="py-2.5 px-1.5 text-center text-violet-700 dark:text-violet-400">{individualSelectedAgentYear.total.pl}</td>
+                                        <td className="py-2.5 px-1.5 text-center text-orange-700 dark:text-orange-400">{individualSelectedAgentYear.total.hd}</td>
+                                        <td className="py-2.5 px-1.5 text-center text-fuchsia-700 dark:text-fuchsia-400">{individualSelectedAgentYear.total.mh}</td>
+                                        <td className="py-2.5 px-1.5 text-center text-cyan-700 dark:text-cyan-400">{individualSelectedAgentYear.total.oh}</td>
+                                        <td className="py-2.5 px-1.5 text-center text-sky-700 dark:text-sky-400">{individualSelectedAgentYear.total.tr}</td>
+                                      </tr>
+                                    </tfoot>
+                                  </table>
+                                </div>
                               </div>
                             </section>
                           )}
 
-                          {/* All Agents Full-Year Comparison Table & All Agents' Dates Toggle */}
+                          {/* All Agents Yearly Comparison / All Agents' Dates Toggle */}
                           <section className={`p-4 sm:p-5 rounded-2xl border space-y-4 ${slipCls}`}>
                             <div className="flex flex-wrap items-center justify-between gap-2.5">
                               <div>
-                                <h3 className="font-serif text-base font-bold">
-                                  All Agents — {allAgentsViewMode === 'dates'
-                                    ? `Individual Dates Only (${dateOnlyScope === 'year' ? `Full Year ${selectedYear}` : formatMonthTitle(selectedMonthIso)})`
-                                    : `${selectedYear} Cumulative Totals (${visibleAgents.length} Roster Agents)`}
+                                <h3 className="font-serif text-lg font-bold">
+                                  {allAgentsViewMode === 'dates'
+                                    ? `All Agents' Dates — ${dateOnlyScope === 'year' ? `Full Year ${selectedYear}` : formatMonthTitle(selectedMonthIso)}`
+                                    : `All Agents Yearly Comparison (${selectedYear})`}
                                 </h3>
                                 <p className={`text-[11px] ${mutedInk}`}>
-                                  Includes <strong>Total M+C (Checker + Maker)</strong> and <strong>Sat/Sun WO</strong> for all agents. Click any agent name to open their full 12-page date-only report.
+                                  {allAgentsViewMode === 'dates'
+                                    ? 'Exact dates side-by-side for Checker, Maker, PL, SL, WO & Sat/Sun WO with team grand totals.'
+                                    : 'Click any agent row to inspect exact individual dates and all 12 monthly pages.'}
                                 </p>
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
                                 {allAgentsViewMode === 'dates' && (
-                                  <div className={`inline-flex p-0.5 rounded-lg border ${slipCls}`}>
+                                  <div className={`inline-flex p-0.5 rounded-lg border ${isDark ? 'bg-[#101626] border-[#2c3b5a]' : 'bg-[#fbf6ea] border-[#d7c6a9]'}`}>
                                     <button type="button" onClick={() => setDateOnlyScope('month')} className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${dateOnlyScope === 'month' ? btnNavy : mutedInk}`}>
-                                      {formatMonthTitle(selectedMonthIso)}
+                                      {MONTH_SHORT[activeMonthNum - 1]} {selectedYear}
                                     </button>
                                     <button type="button" onClick={() => setDateOnlyScope('year')} className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${dateOnlyScope === 'year' ? btnNavy : mutedInk}`}>
                                       Full Year {selectedYear}
                                     </button>
                                   </div>
                                 )}
-                                <div className={`inline-flex p-0.5 rounded-lg border ${slipCls}`}>
-                                  <button type="button" onClick={() => setAllAgentsViewMode('totals')} className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${allAgentsViewMode === 'totals' ? btnNavy : mutedInk}`}>
+                                <div className={`inline-flex p-0.5 rounded-lg border ${isDark ? 'bg-[#101626] border-[#2c3b5a]' : 'bg-[#fbf6ea] border-[#d7c6a9]'}`}>
+                                  <button type="button" onClick={() => setAllAgentsViewMode('totals')} className={`px-3 py-1 rounded-md text-[11px] font-bold transition ${allAgentsViewMode === 'totals' ? btnNavy : mutedInk}`}>
                                     Totals Table
                                   </button>
-                                  <button type="button" onClick={() => setAllAgentsViewMode('dates')} className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition ${allAgentsViewMode === 'dates' ? btnNavy : mutedInk}`}>
+                                  <button type="button" onClick={() => setAllAgentsViewMode('dates')} className={`px-3 py-1 rounded-md text-[11px] font-bold transition ${allAgentsViewMode === 'dates' ? btnNavy : mutedInk}`}>
                                     All Agents&rsquo; Dates
                                   </button>
                                 </div>
@@ -3677,92 +4403,71 @@
 
                             {allAgentsViewMode === 'dates' ? (() => {
                               const scopeIsos = dateOnlyScope === 'year' ? selectedYearAllIsos : selectedMonthDates.map((d) => d.iso);
-                              const rows = visibleAgents.map((ag) => {
+                              const rowsWithDates = visibleAgents.map((ag) => {
                                 const key = getAgentKey(ag);
                                 return {
-                                  agent: ag,
+                                  ag,
                                   key,
                                   stats: calcAgentStatsForDates(cells, key, scopeIsos),
                                   buckets: buildAgentDateBuckets(cells, key, scopeIsos)
                                 };
                               });
-                              const grand = sumIndividualStats(rows.map((r) => r.stats));
+                              const teamTotals = sumIndividualStats(rowsWithDates.map((r) => r.stats));
+                              const fmtList = (arr) => (arr.length ? arr.map((e) => `${e.dmy} (${e.dayShort})`).join(', ') : '—');
                               return (
                                 <div className="space-y-4">
                                   <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
                                     {[
-                                      { label: 'Team Maker', val: grand.maker, sub: 'M / P dates', tone: isDark ? 'text-emerald-400' : 'text-emerald-700' },
-                                      { label: 'Team Checker', val: grand.checker, sub: 'C dates', tone: isDark ? 'text-amber-400' : 'text-amber-700' },
-                                      { label: 'Team M + C', val: grand.mcTotal, sub: `${grand.maker}M + ${grand.checker}C`, tone: isDark ? 'text-indigo-400' : 'text-indigo-700' },
-                                      { label: 'Team PL', val: grand.pl, sub: 'Privilege Leave', tone: isDark ? 'text-violet-400' : 'text-violet-700' },
-                                      { label: 'Team SL', val: grand.sl, sub: 'Sick Leave', tone: isDark ? 'text-rose-400' : 'text-rose-700' },
-                                      { label: 'Team WO', val: grand.wo, sub: 'All Week Offs', tone: inkText },
-                                      { label: 'Team Sat/Sun WO', val: grand.weekendWo, sub: `${grand.satWo} Sat · ${grand.sunWo} Sun`, tone: isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]' }
-                                    ].map((card) => (
-                                      <div key={card.label} className={`p-2.5 rounded-xl border ${slipCls}`}>
-                                        <div className={`text-[10px] uppercase tracking-wider font-bold ${mutedInk}`}>{card.label}</div>
-                                        <div className={`font-serif text-xl font-bold mt-0.5 ${card.tone}`}>{card.val}</div>
-                                        <div className={`text-[10px] font-semibold ${mutedInk}`}>{card.sub}</div>
+                                      { label: 'Team Maker', val: teamTotals.maker, tone: 'text-emerald-700 dark:text-emerald-400' },
+                                      { label: 'Team Checker', val: teamTotals.checker, tone: 'text-amber-700 dark:text-amber-400' },
+                                      { label: 'Team M + C', val: teamTotals.mcTotal, tone: 'text-indigo-700 dark:text-indigo-400' },
+                                      { label: 'Team PL', val: teamTotals.pl, tone: 'text-violet-700 dark:text-violet-400' },
+                                      { label: 'Team SL', val: teamTotals.sl, tone: 'text-rose-700 dark:text-rose-400' },
+                                      { label: 'Team WO', val: teamTotals.wo, tone: inkText },
+                                      { label: 'Sat / Sun WO', val: `${teamTotals.weekendWo} (${teamTotals.satWo}S/${teamTotals.sunWo}U)`, tone: isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]' }
+                                    ].map((c) => (
+                                      <div key={c.label} className={`p-2.5 rounded-xl border ${isDark ? 'bg-[#101626] border-[#2c3b5a]' : 'bg-[#fbf6ea] border-[#d7c6a9]'}`}>
+                                        <div className={`text-[10px] uppercase tracking-wider font-bold ${mutedInk}`}>{c.label}</div>
+                                        <div className={`font-serif text-lg font-bold mt-0.5 ${c.tone}`}>{c.val}</div>
                                       </div>
                                     ))}
                                   </div>
 
-                                  <div className="space-y-3">
-                                    {rows.map(({ agent, key, stats: s, buckets: b }) => {
-                                      const groups = [
-                                        { id: 'c', label: `Checker (${s.checker})`, entries: b.checker, tone: isDark ? 'text-amber-400' : 'text-amber-700' },
-                                        { id: 'm', label: `Maker (${s.maker})`, entries: b.maker, tone: isDark ? 'text-emerald-400' : 'text-emerald-700' },
-                                        { id: 'pl', label: `PL (${s.pl})`, entries: b.pl, tone: isDark ? 'text-violet-400' : 'text-violet-700' },
-                                        { id: 'sl', label: `SL (${s.sl})`, entries: b.sl, tone: isDark ? 'text-rose-400' : 'text-rose-700' },
-                                        { id: 'wo', label: `WO (${s.wo})`, entries: b.wo, tone: inkText },
-                                        { id: 'wwo', label: `Sat/Sun WO (${s.weekendWo})`, entries: b.weekendWo, tone: isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]' }
-                                      ];
-                                      return (
-                                        <div key={key} className={`p-3.5 rounded-xl border space-y-2.5 ${ruleLine} ${isDark ? 'bg-white/[0.02]' : 'bg-[#fbf6ec]'}`}>
-                                          <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <button type="button" onClick={() => openAgentDatesView(key)} className="text-left group focus:outline-none">
-                                              <span className="font-serif font-bold text-sm group-hover:underline">{agent.empName}</span>
-                                              <span className={`ml-2 text-[10px] font-mono ${mutedInk}`}>{agent.empId}</span>
-                                            </button>
-                                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
-                                              <span className="px-2 py-0.5 rounded-full border border-emerald-500/35 text-emerald-700 dark:text-emerald-400">M: {s.maker}</span>
-                                              <span className="px-2 py-0.5 rounded-full border border-amber-500/35 text-amber-700 dark:text-amber-400">C: {s.checker}</span>
-                                              <span className="px-2 py-0.5 rounded-full border border-indigo-500/35 text-indigo-700 dark:text-indigo-400">M+C: {s.mcTotal}</span>
-                                              <span className="px-2 py-0.5 rounded-full border border-violet-500/35 text-violet-700 dark:text-violet-400">PL: {s.pl}</span>
-                                              <span className="px-2 py-0.5 rounded-full border border-rose-500/35 text-rose-700 dark:text-rose-400">SL: {s.sl}</span>
-                                              <span className={`px-2 py-0.5 rounded-full border ${ruleLine}`}>WO: {s.wo}</span>
-                                              <span className={`px-2 py-0.5 rounded-full border ${isDark ? 'border-[#ecc97b]/45 text-[#ecc97b]' : 'border-[#8c2d3b]/45 text-[#8c2d3b]'}`}>
-                                                Sat/Sun WO: {s.weekendWo} ({s.satWo}S/{s.sunWo}U)
-                                              </span>
-                                              <button type="button" onClick={() => openAgentDatesView(key)} className={`px-2 py-0.5 rounded-full border ${btnSecondary}`}>
-                                                Open →
+                                  <div className="overflow-x-auto">
+                                    <table className="w-full text-xs border-collapse">
+                                      <thead>
+                                        <tr className={`border-b-2 ${ruleLine} ${isDark ? 'bg-[#101626]' : 'bg-[#f1e7d4]'}`}>
+                                          <th className={`py-2 px-3 text-left font-serif font-bold min-w-[160px] ${isDark ? 'sticky-col-dark' : 'sticky-col-light'}`}>Agent</th>
+                                          <th className="py-2 px-2 text-left font-bold text-amber-700 dark:text-amber-400 min-w-[180px]">Checker Dates (C)</th>
+                                          <th className="py-2 px-2 text-left font-bold text-emerald-700 dark:text-emerald-400 min-w-[200px]">Maker Dates (M/P)</th>
+                                          <th className="py-2 px-2 text-left font-bold text-violet-700 dark:text-violet-400 min-w-[120px]">PL Dates</th>
+                                          <th className="py-2 px-2 text-left font-bold text-rose-700 dark:text-rose-400 min-w-[120px]">SL Dates</th>
+                                          <th className="py-2 px-2 text-left font-bold min-w-[180px]">WO Dates</th>
+                                          <th className={`py-2 px-2 text-left font-bold min-w-[160px] ${isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]'}`}>Sat / Sun WO</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {rowsWithDates.map(({ ag, key, stats, buckets }) => (
+                                          <tr key={key} className={`border-b align-top ${ruleLine}`}>
+                                            <td className={`py-2.5 px-3 whitespace-nowrap ${isDark ? 'sticky-col-dark' : 'sticky-col-light'}`}>
+                                              <button type="button" onClick={() => openAgentDatesView(key)} className="text-left group">
+                                                <div className="font-serif font-bold group-hover:underline">{ag.empName}</div>
+                                                <div className={`text-[10px] font-mono ${mutedInk}`}>{ag.empId} · {stats.mcTotal} M+C</div>
                                               </button>
-                                            </div>
-                                          </div>
-                                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                                            {groups.map((g) => (
-                                              <div key={g.id} className={`p-2 rounded-lg border ${ruleLine} space-y-1`}>
-                                                <div className={`text-[10px] font-extrabold ${g.tone}`}>{g.label}</div>
-                                                {g.entries.length === 0 ? (
-                                                  <div className={`text-[10px] italic ${mutedInk}`}>None</div>
-                                                ) : (
-                                                  <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pr-0.5">
-                                                    {g.entries.map((entry) => (
-                                                      <span
-                                                        key={`${key}_${g.id}_${entry.iso}`}
-                                                        className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold whitespace-nowrap ${stampBadgeClass(entry.code, isDark)}`}
-                                                      >
-                                                        {entry.dmy} <span className="opacity-75">{entry.dayShort}</span>
-                                                      </span>
-                                                    ))}
-                                                  </div>
-                                                )}
-                                              </div>
-                                            ))}
-                                          </div>
-                                        </div>
-                                      );
-                                    })}
+                                            </td>
+                                            <td className="py-2.5 px-2 text-[11px]"><strong className="text-amber-700 dark:text-amber-400">({stats.checker})</strong> {fmtList(buckets.checker)}</td>
+                                            <td className="py-2.5 px-2 text-[11px]"><strong className="text-emerald-700 dark:text-emerald-400">({stats.maker})</strong> {fmtList(buckets.maker)}</td>
+                                            <td className="py-2.5 px-2 text-[11px]"><strong className="text-violet-700 dark:text-violet-400">({stats.pl})</strong> {fmtList(buckets.pl)}</td>
+                                            <td className="py-2.5 px-2 text-[11px]"><strong className="text-rose-700 dark:text-rose-400">({stats.sl})</strong> {fmtList(buckets.sl)}</td>
+                                            <td className="py-2.5 px-2 text-[11px]"><strong>({stats.wo})</strong> {fmtList(buckets.wo)}</td>
+                                            <td className="py-2.5 px-2 text-[11px]">
+                                              <strong className={isDark ? 'text-[#ecc97b]' : 'text-[#8c2d3b]'}>({stats.weekendWo}: {stats.satWo}S/{stats.sunWo}U)</strong>{' '}
+                                              {fmtList(buckets.weekendWo)}
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
                                   </div>
                                 </div>
                               );
@@ -4318,7 +5023,6 @@
                     >
                       Apply Pasted Rows
                     </button>
-                    <input ref={fileInputRef} type="file" accept=".csv,.tsv,.txt" onChange={handleFileUpload} className="hidden" />
                     <button type="button" onClick={() => fileInputRef.current && fileInputRef.current.click()} className={`px-3.5 py-2 rounded-xl border text-xs font-bold ${btnSecondary}`}>
                       Upload CSV / TSV File
                     </button>
@@ -4444,7 +5148,11 @@
                   {reqType === 'SWAP' && (
                     <label className="block text-xs font-bold space-y-1">
                       <span className={mutedInk}>Swap With Teammate</span>
-                      <select value={reqSwapWithKey} onChange={(e) => setReqSwapWithKey(e.target.value)} className={`w-full px-3 py-2 rounded-xl border text-xs font-bold outline-none ${inputCls}`}>
+                      <select
+                        value={reqSwapWithKey}
+                        onChange={(e) => setReqSwapWithKey(e.target.value)}
+                        className={`w-full px-3 py-2 rounded-xl border text-xs font-bold outline-none ${inputCls}`}
+                      >
                         {visibleAgents.map((a) => (
                           <option key={getAgentKey(a)} value={getAgentKey(a)}>{a.empName} ({a.empId})</option>
                         ))}
@@ -4462,22 +5170,57 @@
                     </label>
                   </div>
                   <label className="block text-xs font-bold space-y-1">
-                    <span className={mutedInk}>Note for Admin (optional)</span>
-                    <input type="text" value={reqReason} onChange={(e) => setReqReason(e.target.value)} placeholder="Short reason..." className={`w-full px-3 py-2 rounded-xl border text-xs outline-none ${inputCls}`} />
+                    <span className={mutedInk}>Note / Reason (optional)</span>
+                    <textarea rows={2} value={reqReason} onChange={(e) => setReqReason(e.target.value)} placeholder="Short note for Admin approval..." className={`w-full px-3 py-2 rounded-xl border text-xs outline-none ${inputCls}`} />
                   </label>
                   <div className="flex justify-end gap-2 pt-2">
                     <button type="button" onClick={() => setShowRequestModal(false)} className={`px-4 py-2 rounded-xl text-xs font-bold border ${btnSecondary}`}>Cancel</button>
-                    <button
-                      type="submit"
-                      className={`px-4 py-2 rounded-xl text-xs font-bold ${reqType === 'SL' ? 'bg-rose-700 hover:bg-rose-600 text-white' : btnBurgundy}`}
-                    >
-                      {reqType === 'SL' ? 'Submit SL Request' : reqType === 'PL' ? 'Submit PL Request' : reqType === 'WO' ? 'Submit WO Request' : 'Submit Swap Slip'}
+                    <button type="submit" className={`px-4 py-2 rounded-xl text-xs font-bold ${reqType === 'SL' ? 'bg-rose-700 hover:bg-rose-600 text-white' : btnBurgundy}`}>
+                      Submit {reqType} Slip
                     </button>
                   </div>
                 </form>
               </div>
             </div>
           )}
+
+          {/* Root-level Hidden File Input (shared by both Add Roster Data & Sheet & Data modals) */}
+          <input ref={fileInputRef} type="file" accept=".csv,.tsv,.txt" onChange={handleFileUpload} className="hidden" />
+
+          {/* MODAL 7: ADD ROSTER DATA */}
+          <AddRosterDataModal
+            isOpen={showAddRosterModal}
+            onClose={() => setShowAddRosterModal(false)}
+            initialTab={addRosterInitialTab}
+            initialStartDate={addRosterRangeStart}
+            initialEndDate={addRosterRangeEnd}
+            selectedMonthIso={selectedMonthIso}
+            agents={agents}
+            visibleAgents={visibleAgents}
+            offRosterAdmins={offRosterAdmins}
+            cells={cells}
+            onApplyBulkShifts={handleApplyBulkShifts}
+            onApplySpreadsheetText={handleApplySpreadsheetText}
+            onCopyTemplateTsv={handleCopyMonthTsv}
+            sheetUrl={sheetUrl}
+            setSheetUrl={setSheetUrl}
+            handleSyncSheet={handleSyncSheet}
+            isSyncing={isSyncing}
+            autoSync={autoSync}
+            setAutoSync={setAutoSync}
+            onTriggerFileUpload={() => fileInputRef.current && fileInputRef.current.click()}
+            onOpenMembers={() => setShowMembersModal(true)}
+            isDark={isDark}
+            modalSurface={modalSurface}
+            slipCls={slipCls}
+            ruleLine={ruleLine}
+            mutedInk={mutedInk}
+            inkText={inkText}
+            inputCls={inputCls}
+            btnSecondary={btnSecondary}
+            btnNavy={btnNavy}
+            btnBurgundy={btnBurgundy}
+          />
 
           {/* Accessible Toast Notification */}
           {toastMsg && (
