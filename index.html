@@ -292,7 +292,7 @@
       ADMIN_POLICY_MIGRATED: 'vcip_book_admin_policy_v2',
       CELLS: 'vcip_book_cells_v2',
       EXACT_DATA_MIGRATED: 'vcip_book_exact_data_v2',
-      CURRENT_DATES_MIGRATED_V3: 'vcip_book_dec21_jan31_v3',
+      CURRENT_DATES_MIGRATED_V3: 'vcip_book_dec21_jan31_v4',
       REQUESTS: 'vcip_book_requests_v2',
       PASSCODE: 'vcip_book_shared_passcode_v2',
       LEGACY_FUTURE_PASS: 'vcip_roster_future_passcode',
@@ -855,7 +855,7 @@
         if (!next[key]) next[key] = {};
         const genRow = generated[key] || {};
         Object.keys(genRow).forEach((iso) => {
-          if (!next[key][iso]) next[key][iso] = genRow[iso];
+          if (!String(next[key][iso] || '').trim()) next[key][iso] = genRow[iso];
         });
       });
       return next;
@@ -3013,21 +3013,34 @@
           setSelectedMonthIso(targetMonth);
           setOverviewMonthIso(targetMonth);
         }
+        // Keep Overview & Today's Briefing synced whenever shifts are added
+        if (dates.includes(istNow.iso)) {
+          setOverviewWeekStartIso(getMondayIso(istNow.iso));
+          setOverviewMonthIso(istNow.iso.slice(0, 7));
+          setBriefingDateOverride('');
+        } else {
+          const curWeekEnd = addDaysIso(overviewWeekStartIso, 6);
+          const curWeekHit = dates.some((iso) => iso >= overviewWeekStartIso && iso <= curWeekEnd);
+          if (!curWeekHit) {
+            setOverviewWeekStartIso(getMondayIso(firstIso));
+            setOverviewMonthIso(firstIso.slice(0, 7));
+          }
+        }
         setRosterWeekFilter('ALL');
         setActiveTab('Roster');
         triggerFlip();
         showToast(`Updated ${pending.length} cell(s) (${labelCode}) for ${allowedKeys.length} agent(s) · ${formatIsoToDmy(firstIso)}${lastIso !== firstIso ? ` – ${formatIsoToDmy(lastIso)}` : ''}.`);
         return true;
-      }, [isAdminUnlocked, agents, cells, selectedMonthIso, pushUndo, showToast, triggerFlip]);
+      }, [isAdminUnlocked, agents, cells, selectedMonthIso, istNow.iso, overviewWeekStartIso, pushUndo, showToast, triggerFlip]);
 
       const handleOpenUnlock = useCallback(() => {
         if (isAdminUnlocked) {
           setBookMode('open');
+          setActiveTab('Overview');
           triggerFlip();
           return;
         }
-        const defaultAdmin = adminAgents[0];
-        setUnlockAdminKey(defaultAdmin ? getAgentKey(defaultAdmin) : '');
+        setUnlockAdminKey(adminAgents.length > 0 ? getAgentKey(adminAgents[0]) : '');
         setUnlockPassInput('');
         setUnlockShowPass(false);
         setUnlockError('');
@@ -3082,7 +3095,11 @@
           next[agentKey] = row;
           return next;
         });
-      }, [isAdminUnlocked, agents, cells, pushUndo, showToast]);
+        if (iso === istNow.iso) {
+          setBriefingDateOverride('');
+          setOverviewWeekStartIso(getMondayIso(istNow.iso));
+        }
+      }, [isAdminUnlocked, agents, cells, istNow.iso, pushUndo, showToast]);
 
       const handleAddMember = (e) => {
         e.preventDefault();
@@ -3237,10 +3254,13 @@
             });
           });
         }
-
+        const planEndIso = addDaysIso(startMon, weeksCount * 7 - 1);
+        const planCoversToday = istNow.iso >= startMon && istNow.iso <= planEndIso;
         setCells(nextCells);
         setSelectedMonthIso(startMon.slice(0, 7));
-        setOverviewWeekStartIso(startMon);
+        setOverviewMonthIso(planCoversToday ? istNow.iso.slice(0, 7) : startMon.slice(0, 7));
+        setOverviewWeekStartIso(planCoversToday ? getMondayIso(istNow.iso) : startMon);
+        if (planCoversToday) setBriefingDateOverride('');
         setActiveTab('Roster');
         triggerFlip();
         showToast(`Drafted ${weeksCount} week(s) starting ${formatIsoToDmy(startMon)} (2 WO/week per agent).`);
@@ -3311,6 +3331,11 @@
           }
           return next;
         });
+        if (dates.includes(istNow.iso)) {
+          setBriefingDateOverride('');
+          setOverviewWeekStartIso(getMondayIso(istNow.iso));
+          setOverviewMonthIso(istNow.iso.slice(0, 7));
+        }
         setRequests((prev) => prev.map((r) => (r.id === req.id ? { ...r, status: 'Approved' } : r)));
         showToast(`Approved & stamped ${req.type} for ${req.agentName}.`);
       };
@@ -3552,6 +3577,20 @@
         setLastSyncStr('Restored built-in Jul 2026 – Jan 2027');
         showToast('Restored built-in Jul 2026 – Jan 2027 roster dataset (incl. exact Dec 14–20 totals).');
       };
+
+      const handleFillBlankBriefingWeek = useCallback(() => {
+        if (!isAdminUnlocked || visibleAgents.length === 0) return;
+        const wkStart = getMondayIso(activeBriefingIso);
+        const wkEnd = addDaysIso(wkStart, 6);
+        const rosterKeys = visibleAgents.map((a) => getAgentKey(a));
+        pushUndo(`Fill blank shifts for ${formatIsoToDmy(wkStart)} – ${formatIsoToDmy(wkEnd)}`);
+        setCells((prev) => topUpMissingSchedule(prev, rosterKeys, wkStart, wkEnd));
+        setOverviewWeekStartIso(wkStart);
+        setOverviewMonthIso(activeBriefingIso.slice(0, 7));
+        const now = getIstDateParts(new Date());
+        setLastSyncStr(`Auto-filled week · ${now.dmy} ${now.timeStr.slice(0, 5)} IST`);
+        showToast(`Filled blank shifts for ${formatIsoToDmy(wkStart)} – ${formatIsoToDmy(wkEnd)} (existing edits kept).`);
+      }, [isAdminUnlocked, visibleAgents, activeBriefingIso, pushUndo, showToast]);
 
       const handleSavePasscode = (e) => {
         e.preventDefault();
@@ -4336,6 +4375,13 @@
                                     >
                                       + Add Shifts
                                     </button>
+                                    <button
+                                      type="button"
+                                      onClick={handleFillBlankBriefingWeek}
+                                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${btnBurgundy}`}
+                                    >
+                                      Auto-Fill Blank Week
+                                    </button>
                                   </div>
                                 </div>
                               )}
@@ -4394,23 +4440,26 @@
                                   {midnightAutoUpdate ? 'ON' : 'OFF'}
                                 </button>
                               </div>
-
-                              <button
-                                type="button"
-                                onClick={() => { setActiveTab('Individual'); triggerFlip(); }}
-                                className={`w-full p-3 rounded-xl border text-left transition hover:opacity-90 ${isDark ? 'bg-blue-500/15 border-blue-400/35 text-blue-200' : 'bg-blue-50 border-blue-300 text-blue-950'}`}
-                              >
-                                <div className="text-[11px] font-extrabold">Individual Agent Book (12 Pages / Year) →</div>
-                                <div className="text-[10px] opacity-85 mt-0.5">
-                                  Click any agent name for individual dates (<strong>Checker, Maker, M+C Total, PL, SL, WO &amp; Sat/Sun WO</strong>).
-                                </div>
-                              </button>
                             </div>
 
-                            <div className={`pt-4 mt-5 border-t ${ruleLine} flex items-center justify-between text-[11px] ${mutedInk}`}>
-                              <button type="button" onClick={() => { setActiveTab('Plan'); triggerFlip(); }} className="font-bold hover:underline">
-                                Auto-Plan Coming Weeks →
-                              </button>
+                            <div className={`pt-4 mt-5 border-t ${ruleLine} flex flex-wrap items-center justify-between gap-2 text-[11px] ${mutedInk}`}>
+                              <div className="flex items-center gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedMonthIso(activeBriefingIso.slice(0, 7));
+                                    setRosterWeekFilter('ALL');
+                                    setActiveTab('Roster');
+                                    triggerFlip();
+                                  }}
+                                  className="font-bold hover:underline"
+                                >
+                                  Edit Today →
+                                </button>
+                                <button type="button" onClick={() => { setActiveTab('Plan'); triggerFlip(); }} className="font-bold hover:underline">
+                                  Auto-Plan →
+                                </button>
+                              </div>
                               <span className="font-serif italic">Page 1</span>
                             </div>
                           </section>
