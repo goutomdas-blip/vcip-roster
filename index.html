@@ -552,15 +552,37 @@
       return code === 'M' || code === 'P' || code === 'C' || code === 'TR';
     }
 
+    function cleanCellText(val) {
+      return String(val === undefined || val === null ? '' : val)
+        .replace(/[\u00A0\u200B\uFEFF]/g, ' ')
+        .replace(/\r\n/g, '\n')
+        .replace(/\r/g, '\n')
+        .replace(/\n+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
     function normalizeShiftCode(raw) {
-      const s = String(raw || '').trim().toUpperCase();
-      if (!s || s === '-' || s === '—') return '';
-      if (s === 'CHECKER') return 'C';
-      if (s === 'MAKER') return 'M';
-      if (s === 'PRESENT') return 'P';
-      if (s === 'TRAINING') return 'TR';
-      if (s === 'OFF' || s === 'WEEKOFF' || s === 'WEEK OFF') return 'WO';
+      const s = cleanCellText(raw).toUpperCase();
+      if (!s || s === '-' || s === '—' || s === '–') return '';
       if (SHIFT_CODES.includes(s)) return s;
+      const compact = s.replace(/[\s_\-\/\.]+/g, '');
+      const aliasMap = {
+        M: 'M', MAKER: 'M', MKR: 'M', MAKERM: 'M', DAYMAKER: 'M',
+        P: 'P', PRESENT: 'P', PRESENTM: 'P', PRESENTMAKER: 'P',
+        C: 'C', CHECKER: 'C', CHECKERC: 'C', CHK: 'C', QC: 'C', QA: 'C',
+        TR: 'TR', TRAINING: 'TR', TRAIN: 'TR', TRG: 'TR', ONBOARDING: 'TR',
+        WO: 'WO', WEEKOFF: 'WO', OFF: 'WO', RO: 'WO', REST: 'WO', RESTOFF: 'WO', WEEKLYOFF: 'WO',
+        PL: 'PL', PRIVILEGELEAVE: 'PL', PAIDLEAVE: 'PL', EL: 'PL', ANNUALLEAVE: 'PL',
+        SL: 'SL', SICKLEAVE: 'SL', MEDICALLEAVE: 'SL',
+        HD: 'HD', HALFDAY: 'HD', HALF: 'HD', '05': 'HD',
+        OH: 'OH', OPTIONALHOLIDAY: 'OH', OPTHOLIDAY: 'OH',
+        MH: 'MH', MANDATORYHOLIDAY: 'MH', MANDHOLIDAY: 'MH', HOLIDAY: 'MH', HOL: 'MH', PH: 'MH'
+      };
+      if (aliasMap[compact]) return aliasMap[compact];
+      // Handle labels like "Maker (M)", "Checker (C)", "Week Off (WO)"
+      const paren = s.match(/\((P|M|C|TR|WO|PL|SL|HD|OH|MH)\)/);
+      if (paren) return paren[1];
       return '';
     }
 
@@ -833,105 +855,410 @@
 
     // ---------------------------------------------------------------------------
     // Spreadsheet CSV / TSV Parser (Skips Off-Roster Admins Automatically)
+    // Supports Matrix, Vertical Row List, Transposed Matrix, DMY/MDY, & Title Rows
     // ---------------------------------------------------------------------------
-    function parseFlexibleDateToIso(headerText) {
-      const s = String(headerText || '').trim();
-      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-      const dmy = s.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-      if (dmy) {
-        const dd = Number(dmy[1]);
-        const mm = Number(dmy[2]);
-        const yy = Number(dmy[3]);
-        if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
-          return `${yy}-${pad2(mm)}-${pad2(dd)}`;
+    const MONTH_LOOKUP = {
+      jan: 1, january: 1,
+      feb: 2, february: 2,
+      mar: 3, march: 3,
+      apr: 4, april: 4,
+      may: 5,
+      jun: 6, june: 6,
+      jul: 7, july: 7,
+      aug: 8, august: 8,
+      sep: 9, sept: 9, september: 9,
+      oct: 10, october: 10,
+      nov: 11, november: 11,
+      dec: 12, december: 12
+    };
+
+    function isValidCalendarDate(y, m, d) {
+      if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return false;
+      if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+    }
+
+    function normalizeYearNum(rawY, fallbackYear) {
+      if (!rawY) return fallbackYear || 2026;
+      const y = Number(rawY);
+      if (y < 100) return y < 50 ? 2000 + y : 1900 + y;
+      return y;
+    }
+
+    function detectDateOrder(tokens, preferredOrder) {
+      if (preferredOrder === 'MDY' || preferredOrder === 'DMY') return preferredOrder;
+      let sawFirstGt12 = false;
+      let sawSecondGt12 = false;
+      tokens.forEach((raw) => {
+        const s = cleanCellText(raw);
+        if (!s || /\b(week|wk|page|pg|shift|emp|id|name)\b/i.test(s)) return;
+        const mFull = s.match(/\b(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\b/);
+        if (mFull) {
+          const a = Number(mFull[1]);
+          const b = Number(mFull[2]);
+          if (a > 12 && b >= 1 && b <= 12) sawFirstGt12 = true;
+          if (b > 12 && a >= 1 && a <= 12) sawSecondGt12 = true;
+          return;
+        }
+        const mShort = s.match(/(?:^|[\s,(])(\d{1,2})[\/\-](\d{1,2})(?:$|[\s,)])/);
+        if (mShort) {
+          const a = Number(mShort[1]);
+          const b = Number(mShort[2]);
+          if (a > 12 && b >= 1 && b <= 12) sawFirstGt12 = true;
+          if (b > 12 && a >= 1 && a <= 12) sawSecondGt12 = true;
+        }
+      });
+      if (sawSecondGt12 && !sawFirstGt12) return 'MDY';
+      return 'DMY';
+    }
+
+    function parseFlexibleDateToIso(headerText, fallbackYear = 2026, dateOrder = 'DMY') {
+      const s = cleanCellText(headerText);
+      if (!s) return null;
+
+      // 1. ISO YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD
+      const isoMatch = s.match(/\b(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})\b/);
+      if (isoMatch) {
+        const yy = Number(isoMatch[1]);
+        const mm = Number(isoMatch[2]);
+        const dd = Number(isoMatch[3]);
+        if (isValidCalendarDate(yy, mm, dd)) return `${yy}-${pad2(mm)}-${pad2(dd)}`;
+      }
+
+      // 2. Numeric DD/MM/YYYY or MM/DD/YYYY (supports 2-digit or 4-digit year)
+      const numFull = s.match(/\b(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\b/);
+      if (numFull) {
+        const a = Number(numFull[1]);
+        const b = Number(numFull[2]);
+        const yy = normalizeYearNum(numFull[3], fallbackYear);
+        const primaryM = dateOrder === 'MDY' ? a : b;
+        const primaryD = dateOrder === 'MDY' ? b : a;
+        if (isValidCalendarDate(yy, primaryM, primaryD)) return `${yy}-${pad2(primaryM)}-${pad2(primaryD)}`;
+        if (isValidCalendarDate(yy, a, b)) return `${yy}-${pad2(a)}-${pad2(b)}`;
+        if (isValidCalendarDate(yy, b, a)) return `${yy}-${pad2(b)}-${pad2(a)}`;
+      }
+
+      // 3. Day + Month name (e.g., "21 Dec", "Mon, 21-Dec-2026", "21st Dec 26")
+      const dmRegex = /\b(\d{1,2})(?:st|nd|rd|th)?[\s\-\/,\.]*([A-Za-z]{3,9})\.?(?:[\s\-\/,'’\.]*(\d{2,4})\b)?/gi;
+      let dm;
+      while ((dm = dmRegex.exec(s)) !== null) {
+        const dd = Number(dm[1]);
+        const mm = MONTH_LOOKUP[dm[2].toLowerCase()];
+        const yy = normalizeYearNum(dm[3], fallbackYear);
+        if (mm && isValidCalendarDate(yy, mm, dd)) return `${yy}-${pad2(mm)}-${pad2(dd)}`;
+      }
+
+      // 4. Month name + Day (e.g., "Dec 21", "Dec 21, 2026", "Tue, December 22")
+      const mdRegex = /\b([A-Za-z]{3,9})\.?[\s\-\/,\.]*(\d{1,2})(?:st|nd|rd|th)?\b(?:[\s\-\/,'’\.]+(\d{2,4})\b)?/gi;
+      let md;
+      while ((md = mdRegex.exec(s)) !== null) {
+        const mm = MONTH_LOOKUP[md[1].toLowerCase()];
+        const dd = Number(md[2]);
+        const yy = normalizeYearNum(md[3], fallbackYear);
+        if (mm && isValidCalendarDate(yy, mm, dd)) return `${yy}-${pad2(mm)}-${pad2(dd)}`;
+      }
+
+      // 5. Short Day/Month without year (e.g., "21/12", "22-12", "Mon 21/12")
+      if (!/\b(week|wk|page|pg|shift|emp|id|name)\b/i.test(s)) {
+        const numShort = s.match(/(?:^|[\s,(])(\d{1,2})[\/\-](\d{1,2})(?:$|[\s,)])/);
+        if (numShort) {
+          const a = Number(numShort[1]);
+          const b = Number(numShort[2]);
+          const yy = fallbackYear || 2026;
+          const primaryM = dateOrder === 'MDY' ? a : b;
+          const primaryD = dateOrder === 'MDY' ? b : a;
+          if (isValidCalendarDate(yy, primaryM, primaryD)) return `${yy}-${pad2(primaryM)}-${pad2(primaryD)}`;
+          if (isValidCalendarDate(yy, a, b)) return `${yy}-${pad2(a)}-${pad2(b)}`;
+          if (isValidCalendarDate(yy, b, a)) return `${yy}-${pad2(b)}-${pad2(a)}`;
         }
       }
-      const dMonY = s.match(/(\d{1,2})[\s\-]([A-Za-z]{3,})[\s\-]?(\d{2,4})?/);
-      if (dMonY) {
-        const dd = Number(dMonY[1]);
-        const monIdx = MONTH_SHORT.findIndex((m) => dMonY[2].toLowerCase().startsWith(m.toLowerCase()));
-        const yy = dMonY[3] ? (dMonY[3].length === 2 ? 2000 + Number(dMonY[3]) : Number(dMonY[3])) : 2026;
-        if (monIdx >= 0 && dd >= 1 && dd <= 31) {
-          return `${yy}-${pad2(monIdx + 1)}-${pad2(dd)}`;
-        }
-      }
+
       return null;
     }
 
-    function splitDelimitedLine(line, delim) {
-      if (delim === '\t') return line.split('\t').map((c) => c.trim());
-      const out = [];
-      let cur = '';
+    // RFC-4180 style record parser that keeps quoted multi-line Google Sheet cells intact
+    function parseDelimitedRecords(rawText, delim) {
+      const text = String(rawText || '').replace(/\uFEFF/g, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      const rows = [];
+      let row = [];
+      let field = '';
       let inQuotes = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (ch === '"') {
-          if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
-          else inQuotes = !inQuotes;
-        } else if (ch === ',' && !inQuotes) {
-          out.push(cur.trim());
-          cur = '';
+
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (text[i + 1] === '"') {
+              field += '"';
+              i++;
+            } else {
+              inQuotes = false;
+            }
+          } else {
+            field += ch;
+          }
         } else {
-          cur += ch;
+          if (ch === '"' && field.trim() === '') {
+            field = '';
+            inQuotes = true;
+          } else if (ch === delim) {
+            row.push(cleanCellText(field));
+            field = '';
+          } else if (ch === '\n') {
+            row.push(cleanCellText(field));
+            if (row.some((c) => c !== '')) rows.push(row);
+            row = [];
+            field = '';
+          } else {
+            field += ch;
+          }
         }
       }
-      out.push(cur.trim());
-      return out;
+      row.push(cleanCellText(field));
+      if (row.some((c) => c !== '')) rows.push(row);
+      return rows;
     }
 
-    function parseSpreadsheetText(rawText, agentsList) {
-      const lines = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter((l) => l.trim().length > 0);
-      if (lines.length < 2) return { ok: false, error: 'Need at least a header row and one data row.' };
-      const delim = lines[0].includes('\t') ? '\t' : (lines[0].includes(',') ? ',' : (lines[0].includes(';') ? ';' : ','));
-      const headerCols = splitDelimitedLine(lines[0], delim);
-      const dateColMap = [];
-      let idCol = -1;
-      let nameCol = -1;
-      let dateSingleCol = -1;
-      let shiftCol = -1;
-      headerCols.forEach((col, idx) => {
-        const lc = col.toLowerCase();
-        if (idCol < 0 && (lc.includes('id') || lc.includes('emp'))) idCol = idx;
-        else if (nameCol < 0 && (lc.includes('name') || lc.includes('agent') || lc.includes('member'))) nameCol = idx;
-        if (dateSingleCol < 0 && (lc === 'date' || lc.includes('shift date') || lc.includes('roster date'))) dateSingleCol = idx;
-        if (shiftCol < 0 && (lc.includes('shift') || lc === 'code' || lc === 'status' || lc === 'roster')) shiftCol = idx;
-        const iso = parseFlexibleDateToIso(col);
-        if (iso) dateColMap.push({ idx, iso });
+    function detectDelimiter(rawText) {
+      const sample = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter((l) => l.trim().length > 0).slice(0, 8);
+      const counts = { '\t': 0, ',': 0, ';': 0 };
+      sample.forEach((line) => {
+        counts['\t'] += (line.match(/\t/g) || []).length;
+        counts[','] += (line.match(/,/g) || []).length;
+        counts[';'] += (line.match(/;/g) || []).length;
       });
+      if (counts['\t'] > 0 && counts['\t'] >= counts[','] / 2) return '\t';
+      if (counts[','] > 0) return ',';
+      if (counts[';'] > 0) return ';';
+      return '\t';
+    }
 
+    function normNameText(raw) {
+      return cleanCellText(raw)
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function buildAgentMatcher(agentsList) {
       const byId = new Map();
       const byName = new Map();
+      const byEmail = new Map();
+      const firstNameBuckets = new Map();
+      const normalizedList = [];
+
       agentsList.forEach((a) => {
-        if (a.empId) byId.set(String(a.empId).trim().toUpperCase(), a);
-        if (a.empName) byName.set(String(a.empName).trim().toLowerCase(), a);
+        const cleanId = cleanCellText(a.empId).toUpperCase().replace(/[\s\-]+/g, '');
+        const nName = normNameText(a.empName);
+        const email = cleanCellText(a.email).toLowerCase();
+        if (cleanId) byId.set(cleanId, a);
+        if (nName) {
+          byName.set(nName, a);
+          const first = nName.split(' ')[0];
+          if (first && first.length >= 3) {
+            if (!firstNameBuckets.has(first)) firstNameBuckets.set(first, []);
+            firstNameBuckets.get(first).push(a);
+          }
+          normalizedList.push({ agent: a, nName });
+        }
+        if (email) byEmail.set(email, a);
       });
 
-      const parseCellCode = (rawVal) => {
-        const upper = String(rawVal || '').trim().toUpperCase();
-        if (upper === '' || upper === '-' || upper === '—' || upper === 'CLEAR' || upper === 'BLANK' || upper === 'NONE') {
-          return { valid: true, code: '' };
+      return function matchAgent(rawId, rawName) {
+        const idClean = cleanCellText(rawId).toUpperCase().replace(/[\s\-]+/g, '');
+        if (idClean && byId.has(idClean)) return byId.get(idClean);
+
+        // Extract embedded Emp ID like "Goutom Das (RZP8217)"
+        const embeddedId = cleanCellText(rawName).match(/\b([A-Za-z]{2,5})\s*-?\s*(\d{3,6})\b/);
+        if (embeddedId) {
+          const k = (embeddedId[1] + embeddedId[2]).toUpperCase();
+          if (byId.has(k)) return byId.get(k);
         }
-        const normalized = normalizeShiftCode(upper);
-        return normalized ? { valid: true, code: normalized } : { valid: false, code: '' };
+
+        const nEmail = cleanCellText(rawName).toLowerCase();
+        if (nEmail && byEmail.has(nEmail)) return byEmail.get(nEmail);
+
+        const nName = normNameText(rawName);
+        if (nName && byName.has(nName)) return byName.get(nName);
+
+        // Check if rawId actually held a full name (e.g., sheet has only "Emp Name" column)
+        const idAsName = normNameText(rawId);
+        if (idAsName && byName.has(idAsName)) return byName.get(idAsName);
+
+        // Unique first-name match (e.g. "Goutom", "Neelam", "Shivani")
+        if (nName) {
+          const first = nName.split(' ')[0];
+          const bucket = firstNameBuckets.get(first);
+          if (bucket && bucket.length === 1 && nName.split(' ').length === 1) return bucket[0];
+          if (nName.length >= 4) {
+            const prefixMatches = normalizedList.filter((item) => item.nName.startsWith(nName) || nName.startsWith(item.nName));
+            if (prefixMatches.length === 1) return prefixMatches[0].agent;
+          }
+        }
+        return null;
       };
+    }
+
+    function parseSpreadsheetText(rawText, agentsList, options = {}) {
+      const fallbackYear = Number(options.fallbackYear) || 2026;
+      const preferredOrder = options.dateOrder || 'auto';
+      const cleanedRaw = String(rawText || '').trim();
+      if (!cleanedRaw) return { ok: false, error: 'Paste data from Google Sheets or Excel first.' };
+
+      const delim = detectDelimiter(cleanedRaw);
+      const rows = parseDelimitedRecords(cleanedRaw, delim);
+      if (rows.length < 2) return { ok: false, error: 'Need at least a header row and one data row.' };
+
+      const matchAgent = buildAgentMatcher(agentsList);
+
+      const parseCellCode = (rawVal) => {
+        const cleaned = cleanCellText(rawVal).toUpperCase();
+        if (cleaned === '' || cleaned === '-' || cleaned === '—' || cleaned === '–' || cleaned === 'CLEAR' || cleaned === 'BLANK' || cleaned === 'NONE' || cleaned === 'N/A' || cleaned === 'NA') {
+          return { valid: true, isBlank: true, code: '' };
+        }
+        const normalized = normalizeShiftCode(cleaned);
+        return normalized ? { valid: true, isBlank: false, code: normalized } : { valid: false, isBlank: false, code: '', raw: cleaned };
+      };
+
+      const isIdHeader = (lc) => /^(emp\s*id|employee\s*id|rzp\s*id|emp\s*code|employee\s*code|staff\s*id|id|code)$/.test(lc) || /\bemp(?:loyee)?\s*(?:id|code)\b/.test(lc);
+      const isNameHeader = (lc) => /\b(name|agent|member|resource|associate|staff)\b/.test(lc) || /^(emp|employee)$/.test(lc);
+
+      // Scan up to first 10 rows to locate the best header row (skips title banners / weekday rows!)
+      const scanLimit = Math.min(rows.length, 10);
+      let bestMatrix = { rowIdx: -1, dateColMap: [], dateOrder: 'DMY' };
+      let bestList = { rowIdx: -1, dateSingleCol: -1, shiftCol: -1, score: 0 };
+      let bestTransposed = { rowIdx: -1, agentColMap: [], dateCol: -1, dateOrder: 'DMY' };
+
+      for (let r = 0; r < scanLimit; r++) {
+        const headerCols = rows[r];
+        const rowOrder = detectDateOrder(headerCols, preferredOrder);
+        const dateColMap = [];
+        let dateSingleCol = -1;
+        let shiftCol = -1;
+        const agentColMap = [];
+
+        headerCols.forEach((col, idx) => {
+          const lc = col.toLowerCase();
+          if (dateSingleCol < 0 && /^(date|shift\s*date|roster\s*date|day\s*&?\s*date)$/.test(lc)) dateSingleCol = idx;
+          if (shiftCol < 0 && /^(shift|code|status|roster|attendance|duty)$/.test(lc)) shiftCol = idx;
+          const iso = parseFlexibleDateToIso(col, fallbackYear, rowOrder);
+          if (iso) dateColMap.push({ idx, iso });
+          else if (col && !/^(date|day|emp|id|name|sl|pl|wo|hc|total|notes|remarks|week)/i.test(lc)) {
+            const ag = matchAgent('', col);
+            if (ag) agentColMap.push({ idx, agent: ag });
+          }
+        });
+
+        if (dateColMap.length > bestMatrix.dateColMap.length) {
+          bestMatrix = { rowIdx: r, dateColMap, dateOrder: rowOrder };
+        }
+        if (dateSingleCol >= 0 && shiftCol >= 0) {
+          const score = 2 + (headerCols.some((c) => isNameHeader(c.toLowerCase()) || isIdHeader(c.toLowerCase())) ? 1 : 0);
+          if (score > bestList.score) bestList = { rowIdx: r, dateSingleCol, shiftCol, score };
+        }
+        if (agentColMap.length > bestTransposed.agentColMap.length && r + 1 < rows.length) {
+          // Check which column in subsequent rows holds dates
+          let foundDateCol = -1;
+          const maxCol = Math.min(headerCols.length, 4);
+          for (let cIdx = 0; cIdx < maxCol; cIdx++) {
+            const colVals = rows.slice(r + 1, Math.min(rows.length, r + 10)).map((rr) => rr[cIdx] || '');
+            const cOrder = detectDateOrder(colVals, preferredOrder);
+            const hits = colVals.filter((v) => Boolean(parseFlexibleDateToIso(v, fallbackYear, cOrder))).length;
+            if (hits >= 1 && !agentColMap.some((a) => a.idx === cIdx)) {
+              foundDateCol = cIdx;
+              bestTransposed = { rowIdx: r, agentColMap, dateCol: foundDateCol, dateOrder: cOrder };
+              break;
+            }
+          }
+        }
+      }
 
       const updates = [];
       const skippedKeys = new Set();
       const matchedKeys = new Set();
       const unmatchedNames = new Set();
+      const unknownCodes = new Set();
       const affectedMonthsSet = new Set();
       const dateSet = new Set();
+      let blankClearedCount = 0;
 
-      // Mode A: Matrix format (Emp ID / Agent Name + Date columns like 14/12/2026)
-      if (dateColMap.length > 0) {
-        if (idCol < 0 && nameCol < 0) nameCol = 0;
-        for (let r = 1; r < lines.length; r++) {
-          const cols = splitDelimitedLine(lines[r], delim);
-          const rawId = idCol >= 0 ? String(cols[idCol] || '').trim().toUpperCase() : '';
-          const rawName = nameCol >= 0 ? String(cols[nameCol] || '').trim() : '';
-          const agent = (rawId && byId.get(rawId)) || (rawName && byName.get(rawName.toLowerCase()));
+      const finalizeResult = (mode, dateOrderUsed, dateCount) => {
+        if (matchedKeys.size === 0) {
+          return {
+            ok: false,
+            error: 'No roster agent names or Emp IDs matched your team list. Check spelling or add missing members in Members & Admins.'
+          };
+        }
+        if (updates.length === 0) {
+          const badSample = Array.from(unknownCodes).slice(0, 5).join(', ');
+          return {
+            ok: false,
+            error: badSample
+              ? `Matched ${matchedKeys.size} agent(s), but 0 valid shift codes found. Unrecognized values: ${badSample}. Use P, M, C, TR, WO, PL, SL, HD, OH, or MH.`
+              : `Matched ${matchedKeys.size} agent(s), but all shift cells were blank or unrecognized.`
+          };
+        }
+        const affectedDates = Array.from(dateSet).sort();
+        return {
+          ok: true,
+          mode,
+          dateOrderUsed,
+          updates,
+          blankClearedCount,
+          matchedRows: matchedKeys.size,
+          skippedOffRoster: skippedKeys.size,
+          dateCount,
+          affectedDates,
+          firstDateIso: affectedDates[0] || '',
+          lastDateIso: affectedDates[affectedDates.length - 1] || '',
+          affectedMonths: Array.from(affectedMonthsSet).sort(),
+          unmatchedCount: unmatchedNames.size,
+          unmatchedSample: Array.from(unmatchedNames).slice(0, 4),
+          unknownCodesCount: unknownCodes.size,
+          unknownCodesSample: Array.from(unknownCodes).slice(0, 5)
+        };
+      };
+
+      // Mode A: Matrix Format (Emp ID / Agent Name + Date Columns)
+      if (bestMatrix.dateColMap.length > 0 && bestMatrix.dateColMap.length >= bestTransposed.agentColMap.length) {
+        const headerCols = rows[bestMatrix.rowIdx];
+        const dateIdxSet = new Set(bestMatrix.dateColMap.map((d) => d.idx));
+        let idCol = -1;
+        let nameCol = -1;
+
+        headerCols.forEach((col, idx) => {
+          if (dateIdxSet.has(idx)) return;
+          const lc = col.toLowerCase();
+          if (nameCol < 0 && isNameHeader(lc)) nameCol = idx;
+          else if (idCol < 0 && isIdHeader(lc)) idCol = idx;
+        });
+
+        // Fallback: infer ID/Name columns if headers were blank or generic
+        if (idCol < 0 && nameCol < 0) {
+          for (let c = 0; c < headerCols.length; c++) {
+            if (dateIdxSet.has(c)) continue;
+            const sampleVals = rows.slice(bestMatrix.rowIdx + 1, bestMatrix.rowIdx + 8).map((rr) => rr[c] || '');
+            const idHits = sampleVals.filter((v) => /^RZP\s*-?\s*\d+/i.test(v)).length;
+            const agentHits = sampleVals.filter((v) => Boolean(matchAgent('', v))).length;
+            if (idCol < 0 && idHits > 0) idCol = c;
+            else if (nameCol < 0 && agentHits > 0) nameCol = c;
+          }
+          if (idCol < 0 && nameCol < 0) nameCol = 0;
+        }
+
+        for (let r = bestMatrix.rowIdx + 1; r < rows.length; r++) {
+          const cols = rows[r];
+          const rawId = idCol >= 0 ? cols[idCol] || '' : '';
+          const rawName = nameCol >= 0 ? cols[nameCol] || '' : '';
+          if (!rawId && !rawName) continue;
+          const agent = matchAgent(rawId, rawName);
           if (!agent) {
-            if (rawName || rawId) unmatchedNames.add(rawName || rawId);
+            const label = rawName || rawId;
+            if (label && !/^(total|week|daily|hc|maker|checker|wo|sl|pl|day|date|sun|mon|tue|wed|thu|fri|sat)$/i.test(label)) {
+              unmatchedNames.add(label);
+            }
             continue;
           }
           if (agent.inRoster === false) {
@@ -940,39 +1267,45 @@
           }
           const agKey = getAgentKey(agent);
           matchedKeys.add(agKey);
-          dateColMap.forEach(({ idx, iso }) => {
-            const parsed = parseCellCode(cols[idx]);
-            if (parsed.valid && (parsed.code || String(cols[idx] || '').trim() !== '')) {
+          bestMatrix.dateColMap.forEach(({ idx, iso }) => {
+            const rawVal = cols[idx] !== undefined ? cols[idx] : '';
+            const parsed = parseCellCode(rawVal);
+            if (!parsed.valid) {
+              unknownCodes.add(parsed.raw);
+              return;
+            }
+            if (!parsed.isBlank || rawVal !== '') {
               updates.push({ agKey, iso, code: parsed.code });
+              if (parsed.isBlank) blankClearedCount++;
               dateSet.add(iso);
               affectedMonthsSet.add(iso.slice(0, 7));
             }
           });
         }
-        if (matchedKeys.size === 0) {
-          return { ok: false, error: 'No roster agent names or Emp IDs matched your team list.' };
-        }
-        return {
-          ok: true,
-          mode: 'matrix',
-          updates,
-          matchedRows: matchedKeys.size,
-          skippedOffRoster: skippedKeys.size,
-          dateCount: dateColMap.length,
-          affectedMonths: Array.from(affectedMonthsSet).sort(),
-          unmatchedCount: unmatchedNames.size,
-          unmatchedSample: Array.from(unmatchedNames).slice(0, 4)
-        };
+        return finalizeResult('matrix', bestMatrix.dateOrder, bestMatrix.dateColMap.length);
       }
 
-      // Mode B: Vertical row list (Emp ID / Agent Name | Date | Shift)
-      if (dateSingleCol >= 0 && shiftCol >= 0) {
+      // Mode B: Vertical Row List (Emp ID / Agent Name | Date | Shift)
+      if (bestList.rowIdx >= 0) {
+        const headerCols = rows[bestList.rowIdx];
+        let idCol = -1;
+        let nameCol = -1;
+        headerCols.forEach((col, idx) => {
+          if (idx === bestList.dateSingleCol || idx === bestList.shiftCol) return;
+          const lc = col.toLowerCase();
+          if (nameCol < 0 && isNameHeader(lc)) nameCol = idx;
+          else if (idCol < 0 && isIdHeader(lc)) idCol = idx;
+        });
         if (idCol < 0 && nameCol < 0) nameCol = 0;
-        for (let r = 1; r < lines.length; r++) {
-          const cols = splitDelimitedLine(lines[r], delim);
-          const rawId = idCol >= 0 ? String(cols[idCol] || '').trim().toUpperCase() : '';
-          const rawName = nameCol >= 0 ? String(cols[nameCol] || '').trim() : '';
-          const agent = (rawId && byId.get(rawId)) || (rawName && byName.get(rawName.toLowerCase()));
+
+        const dateColVals = rows.slice(bestList.rowIdx + 1).map((rr) => rr[bestList.dateSingleCol] || '');
+        const listOrder = detectDateOrder(dateColVals, preferredOrder);
+
+        for (let r = bestList.rowIdx + 1; r < rows.length; r++) {
+          const cols = rows[r];
+          const rawId = idCol >= 0 ? cols[idCol] || '' : '';
+          const rawName = nameCol >= 0 ? cols[nameCol] || '' : '';
+          const agent = matchAgent(rawId, rawName);
           if (!agent) {
             if (rawName || rawId) unmatchedNames.add(rawName || rawId);
             continue;
@@ -981,35 +1314,58 @@
             skippedKeys.add(getAgentKey(agent));
             continue;
           }
-          const iso = parseFlexibleDateToIso(cols[dateSingleCol]);
+          const iso = parseFlexibleDateToIso(cols[bestList.dateSingleCol], fallbackYear, listOrder);
           if (!iso) continue;
-          const parsed = parseCellCode(cols[shiftCol]);
-          if (!parsed.valid) continue;
+          const rawVal = cols[bestList.shiftCol] !== undefined ? cols[bestList.shiftCol] : '';
+          const parsed = parseCellCode(rawVal);
+          if (!parsed.valid) {
+            unknownCodes.add(parsed.raw);
+            continue;
+          }
           const agKey = getAgentKey(agent);
           matchedKeys.add(agKey);
-          updates.push({ agKey, iso, code: parsed.code });
-          dateSet.add(iso);
-          affectedMonthsSet.add(iso.slice(0, 7));
+          if (!parsed.isBlank || rawVal !== '') {
+            updates.push({ agKey, iso, code: parsed.code });
+            if (parsed.isBlank) blankClearedCount++;
+            dateSet.add(iso);
+            affectedMonthsSet.add(iso.slice(0, 7));
+          }
         }
-        if (matchedKeys.size === 0 || updates.length === 0) {
-          return { ok: false, error: 'No valid rows matched. Use columns: Agent Name, Date (dd/mm/yyyy), Shift.' };
+        return finalizeResult('list', listOrder, dateSet.size);
+      }
+
+      // Mode C: Transposed Matrix (Dates down Column A, Agent Names across Header Row)
+      if (bestTransposed.rowIdx >= 0 && bestTransposed.agentColMap.length > 0 && bestTransposed.dateCol >= 0) {
+        bestTransposed.agentColMap.forEach(({ agent }) => {
+          if (agent.inRoster === false) skippedKeys.add(getAgentKey(agent));
+          else matchedKeys.add(getAgentKey(agent));
+        });
+        for (let r = bestTransposed.rowIdx + 1; r < rows.length; r++) {
+          const cols = rows[r];
+          const iso = parseFlexibleDateToIso(cols[bestTransposed.dateCol], fallbackYear, bestTransposed.dateOrder);
+          if (!iso) continue;
+          bestTransposed.agentColMap.forEach(({ idx, agent }) => {
+            if (agent.inRoster === false) return;
+            const rawVal = cols[idx] !== undefined ? cols[idx] : '';
+            const parsed = parseCellCode(rawVal);
+            if (!parsed.valid) {
+              unknownCodes.add(parsed.raw);
+              return;
+            }
+            if (!parsed.isBlank || rawVal !== '') {
+              updates.push({ agKey: getAgentKey(agent), iso, code: parsed.code });
+              if (parsed.isBlank) blankClearedCount++;
+              dateSet.add(iso);
+              affectedMonthsSet.add(iso.slice(0, 7));
+            }
+          });
         }
-        return {
-          ok: true,
-          mode: 'list',
-          updates,
-          matchedRows: matchedKeys.size,
-          skippedOffRoster: skippedKeys.size,
-          dateCount: dateSet.size,
-          affectedMonths: Array.from(affectedMonthsSet).sort(),
-          unmatchedCount: unmatchedNames.size,
-          unmatchedSample: Array.from(unmatchedNames).slice(0, 4)
-        };
+        return finalizeResult('transposed', bestTransposed.dateOrder, dateSet.size);
       }
 
       return {
         ok: false,
-        error: 'No recognizable date columns found. Use a matrix header with dates (e.g., 14/12/2026) or columns: Agent Name, Date, Shift.'
+        error: 'No recognizable date headers found. Copy the date header row from Google Sheets (e.g., 21/12/2026, 21-Dec, Dec 21, or 12/21/2026), or columns: Agent Name, Date, Shift.'
       };
     }
 
@@ -1415,6 +1771,7 @@
       const [shiftCode, setShiftCode] = useState('M');
       const [onlyEmpty, setOnlyEmpty] = useState(false);
       const [pasteDraft, setPasteDraft] = useState('');
+      const [pasteDateOrder, setPasteDateOrder] = useState('auto');
 
       useEffect(() => {
         if (!isOpen) return;
@@ -1428,6 +1785,7 @@
         setDaysOfWeek([0, 1, 2, 3, 4, 5, 6]);
         setOnlyEmpty(false);
         setPasteDraft('');
+        setPasteDateOrder('auto');
       }, [isOpen, initialTab, initialStartDate, initialEndDate, selectedMonthIso, visibleAgents]);
 
       const matchingDates = useMemo(() => {
@@ -1452,8 +1810,11 @@
 
       const pastePreview = useMemo(() => {
         if (!pasteDraft.trim()) return null;
-        return parseSpreadsheetText(pasteDraft, agents);
-      }, [pasteDraft, agents]);
+        return parseSpreadsheetText(pasteDraft, agents, {
+          fallbackYear: Number(String(selectedMonthIso || DEFAULT_MONTH_ISO).slice(0, 4)) || 2026,
+          dateOrder: pasteDateOrder
+        });
+      }, [pasteDraft, agents, selectedMonthIso, pasteDateOrder]);
 
       if (!isOpen) return null;
 
@@ -1715,14 +2076,28 @@
                     </div>
                   </div>
                   <p className={`text-[11px] leading-relaxed ${mutedInk}`}>
-                    Supports <strong>Matrix</strong> (<code>Emp ID | Agent Name | 14/12/2026 | 15/12/2026</code>) and{' '}
-                    <strong>Row List</strong> (<code>Emp ID | Agent Name | Date | Shift</code>). Use <code>CLEAR</code> or <code>-</code> to blank a cell.
+                    Supports <strong>Matrix</strong> (<code>Emp ID | Agent Name | 21/12/2026 | ...</code>),{' '}
+                    <strong>Row List</strong> (<code>Agent Name | Date | Shift</code>), and{' '}
+                    <strong>Transposed</strong> (Dates down Column A, Names across Row 1). Accepts <code>21/12/2026</code>, <code>12/21/2026</code>, <code>21-Dec</code>, <code>Dec 21</code>, <code>21/12</code>, and aliases like <code>W/O</code> / <code>QC</code>.
                   </p>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className={`font-bold ${mutedInk}`}>Date Order:</span>
+                    <select
+                      aria-label="Paste date order"
+                      value={pasteDateOrder}
+                      onChange={(e) => setPasteDateOrder(e.target.value)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold outline-none ${inputCls}`}
+                    >
+                      <option value="auto">Auto-Detect (DD/MM default)</option>
+                      <option value="DMY">DD/MM/YYYY (India)</option>
+                      <option value="MDY">MM/DD/YYYY (US Sheets)</option>
+                    </select>
+                  </div>
                   <textarea
                     rows={7}
                     value={pasteDraft}
                     onChange={(e) => setPasteDraft(e.target.value)}
-                    placeholder={'Emp ID\tAgent Name\t14/12/2026\t15/12/2026\nRZP8217\tGoutom Das\tC\tM'}
+                    placeholder={'Emp ID\tAgent Name\t21/12/2026\t22/12/2026\nRZP8217\tGoutom Das\tC\tM'}
                     className={`w-full px-3 py-2.5 rounded-xl border text-xs font-mono outline-none ${inputCls}`}
                   />
                 </div>
@@ -1737,14 +2112,20 @@
                     {pastePreview.ok ? (
                       <>
                         <div className="font-bold">
-                          ✓ Ready ({pastePreview.mode === 'list' ? 'Row List' : 'Matrix'}): {pastePreview.updates.length} cell(s) · {pastePreview.matchedRows} roster agent(s) · {pastePreview.dateCount} date(s)
+                          ✓ Ready ({pastePreview.mode === 'list' ? 'Row List' : pastePreview.mode === 'transposed' ? 'Transposed' : 'Matrix'} · {pastePreview.dateOrderUsed}): {pastePreview.updates.length} cell(s) · {pastePreview.matchedRows} roster agent(s) · {pastePreview.dateCount} date(s)
                         </div>
                         <div className="text-[11px] opacity-90">
-                          Month page(s): {pastePreview.affectedMonths.map((m) => formatMonthTitle(m)).join(', ')}
+                          Dates: <strong>{formatIsoToDmy(pastePreview.firstDateIso)}</strong>
+                          {pastePreview.lastDateIso !== pastePreview.firstDateIso ? ` – ${formatIsoToDmy(pastePreview.lastDateIso)}` : ''} · Month(s): {pastePreview.affectedMonths.map((m) => formatMonthTitle(m)).join(', ')}
                         </div>
                         {pastePreview.skippedOffRoster > 0 && (
                           <div className="text-[11px] font-semibold">
                             • {pastePreview.skippedOffRoster} Off-Roster Admin row(s) will be skipped automatically.
+                          </div>
+                        )}
+                        {pastePreview.unknownCodesCount > 0 && (
+                          <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                            • {pastePreview.unknownCodesCount} unrecognized shift value(s) skipped ({pastePreview.unknownCodesSample.join(', ')}).
                           </div>
                         )}
                         {pastePreview.unmatchedCount > 0 && (
@@ -1768,7 +2149,7 @@
                     type="button"
                     disabled={!pastePreview || !pastePreview.ok}
                     onClick={() => {
-                      if (onApplySpreadsheetText(pasteDraft, 'Pasted Roster')) {
+                      if (onApplySpreadsheetText(pasteDraft, 'Pasted Roster', pasteDateOrder)) {
                         setPasteDraft('');
                         onClose();
                       }
@@ -2069,6 +2450,7 @@
 
       const [showDataModal, setShowDataModal] = useState(false);
       const [pasteText, setPasteText] = useState('');
+      const [dataModalDateOrder, setDataModalDateOrder] = useState('auto');
       const [isSyncing, setIsSyncing] = useState(false);
       const fileInputRef = useRef(null);
 
@@ -2170,6 +2552,10 @@
       // Selected Year & Month Calculations
       const selectedYear = useMemo(() => Number(String(selectedMonthIso || DEFAULT_MONTH_ISO).slice(0, 4)) || 2026, [selectedMonthIso]);
       const activeMonthNum = useMemo(() => Number(String(selectedMonthIso || DEFAULT_MONTH_ISO).slice(5, 7)) || 12, [selectedMonthIso]);
+      const dataModalPastePreview = useMemo(() => {
+        if (!pasteText.trim()) return null;
+        return parseSpreadsheetText(pasteText, agents, { fallbackYear: selectedYear, dateOrder: dataModalDateOrder });
+      }, [pasteText, agents, selectedYear, dataModalDateOrder]);
       const selectedMonthDates = useMemo(() => getMonthDates(selectedMonthIso), [selectedMonthIso]);
       const selectedMonthWeeks = useMemo(() => getMonthWeeks(selectedMonthIso), [selectedMonthIso]);
       const selectedYearAllIsos = useMemo(() => {
@@ -2759,8 +3145,8 @@
       };
 
       // Sheet / CSV / TSV Handlers
-      const handleApplySpreadsheetText = useCallback((rawText, sourceLabel) => {
-        const res = parseSpreadsheetText(rawText, agents);
+      const handleApplySpreadsheetText = useCallback((rawText, sourceLabel, dateOrder = 'auto') => {
+        const res = parseSpreadsheetText(rawText, agents, { fallbackYear: selectedYear, dateOrder });
         if (!res.ok) {
           showToast(res.error);
           return false;
@@ -2777,37 +3163,65 @@
         });
         const now = getIstDateParts(new Date());
         setLastSyncStr(`${now.dmy} ${now.timeStr} IST`);
-        if (Array.isArray(res.affectedMonths) && res.affectedMonths.length > 0 && !res.affectedMonths.includes(selectedMonthIso)) {
-          const jumpMonth = res.affectedMonths[res.affectedMonths.length - 1];
-          setSelectedMonthIso(jumpMonth);
-          setOverviewMonthIso(jumpMonth);
-          setRosterWeekFilter('ALL');
+        if (Array.isArray(res.affectedMonths) && res.affectedMonths.length > 0) {
+          const todayMonth = istNow.iso.slice(0, 7);
+          const jumpMonth = res.affectedMonths.includes(todayMonth)
+            ? todayMonth
+            : res.affectedMonths[0];
+          if (!res.affectedMonths.includes(selectedMonthIso)) {
+            setSelectedMonthIso(jumpMonth);
+            setRosterWeekFilter('ALL');
+          }
+          if (!res.affectedMonths.includes(overviewMonthIso)) {
+            setOverviewMonthIso(jumpMonth);
+          }
         }
+        // Jump Overview Week-Wise table directly to the pasted week if current week has no imported dates
+        if (Array.isArray(res.affectedDates) && res.affectedDates.length > 0) {
+          const curWeekEnd = addDaysIso(overviewWeekStartIso, 6);
+          const curWeekHit = res.affectedDates.some((iso) => iso >= overviewWeekStartIso && iso <= curWeekEnd);
+          if (res.affectedDates.includes(istNow.iso)) {
+            setOverviewWeekStartIso(getMondayIso(istNow.iso));
+          } else if (!curWeekHit) {
+            setOverviewWeekStartIso(getMondayIso(res.firstDateIso));
+          }
+        }
+        const rangeLabel = res.firstDateIso
+          ? ` (${formatIsoToDmy(res.firstDateIso)}${res.lastDateIso && res.lastDateIso !== res.firstDateIso ? ` – ${formatIsoToDmy(res.lastDateIso)}` : ''})`
+          : '';
         const skipNote = res.skippedOffRoster > 0 ? ` · ${res.skippedOffRoster} Off-Roster skipped` : '';
         const missNote = res.unmatchedCount > 0 ? ` · ${res.unmatchedCount} unmatched skipped` : '';
-        showToast(`Added ${res.updates.length} cell(s) (${res.matchedRows} agents × ${res.dateCount} dates)${skipNote}${missNote}.`);
+        const badNote = res.unknownCodesCount > 0 ? ` · ${res.unknownCodesCount} unknown code(s)` : '';
+        showToast(`Updated ${res.updates.length} cell(s) for ${res.matchedRows} agent(s)${rangeLabel}${skipNote}${missNote}${badNote}.`);
         return true;
-      }, [agents, pushUndo, showToast, selectedMonthIso]);
+      }, [agents, selectedYear, pushUndo, showToast, selectedMonthIso, overviewMonthIso, overviewWeekStartIso, istNow.iso]);
 
+      // Restore missing handleSyncSheet handler inside App
       const handleSyncSheet = useCallback(async () => {
-        const csvUrl = convertSheetUrlToCsv(sheetUrl);
-        if (!csvUrl) {
-          showToast('Please paste your Google Sheet link first.');
+        const cleanUrl = sheetUrl.trim();
+        if (!cleanUrl) {
+          showToast('Please paste a Google Sheet link first.');
           return;
         }
+        const csvUrl = convertSheetUrlToCsv(cleanUrl);
         setIsSyncing(true);
         try {
           const resp = await fetch(csvUrl, { cache: 'no-store' });
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
           const text = await resp.text();
+          if (/^\s*(<!doctype html|<html)/i.test(text)) {
+            throw new Error('Sheet is private — set sharing to "Anyone with the link → Viewer"');
+          }
           handleApplySpreadsheetText(text, 'Google Sheet');
         } catch (err) {
-          showToast('Could not fetch Google Sheet directly (set sharing to "Anyone with link: Viewer", or use Paste Rows / Upload File).');
+          const reason = err && err.message ? err.message : 'CORS / network blocked';
+          showToast(`Sync failed (${reason}). Check Viewer sharing or use Paste Rows / Upload CSV.`);
         } finally {
           setIsSyncing(false);
         }
       }, [sheetUrl, handleApplySpreadsheetText, showToast]);
 
+      // Restore missing useEffect opening wrapper for 60-second Auto-Sync inside App
       useEffect(() => {
         if (!autoSync || !isAdminUnlocked || !sheetUrl.trim()) return;
         const id = setInterval(() => { handleSyncSheet(); }, 60000);
@@ -5002,24 +5416,74 @@
 
                 {/* Paste Rows from Google Sheet / Excel */}
                 <div className={`p-4 rounded-xl border space-y-2.5 ${slipCls}`}>
-                  <div className="text-xs font-bold">Paste Rows (CSV or Tab-Separated from Google Sheets)</div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold">Paste Rows (from Google Sheets, Excel, CSV or TSV)</div>
+                    <select
+                      aria-label="Date order"
+                      value={dataModalDateOrder}
+                      onChange={(e) => setDataModalDateOrder(e.target.value)}
+                      className={`px-2 py-1 rounded-lg border text-[11px] font-bold outline-none ${inputCls}`}
+                    >
+                      <option value="auto">Auto Date Order (DD/MM default)</option>
+                      <option value="DMY">DD/MM/YYYY (India)</option>
+                      <option value="MDY">MM/DD/YYYY (US Sheets)</option>
+                    </select>
+                  </div>
+                  <p className={`text-[11px] ${mutedInk}`}>
+                    Accepts <strong>Matrix</strong> (dates across Row 1), <strong>Row List</strong> (<code>Name | Date | Shift</code>), or <strong>Transposed</strong> (dates down Column A). Understands <code>21/12/2026</code>, <code>12/21/2026</code>, <code>21-Dec</code>, <code>Dec 21</code>, <code>21/12</code>, and shift aliases like <code>W/O</code> / <code>QC</code>.
+                  </p>
                   <textarea
                     rows={5}
                     value={pasteText}
                     onChange={(e) => setPasteText(e.target.value)}
-                    placeholder={'Emp ID\tAgent Name\t14/12/2026\t15/12/2026\nRZP8217\tGoutom Das\tC\tC'}
+                    placeholder={'Emp ID\tAgent Name\t21/12/2026\t22/12/2026\nRZP8217\tGoutom Das\tC\tM'}
                     className={`w-full px-3 py-2 rounded-xl border text-xs font-mono outline-none ${inputCls}`}
                   />
+                  {dataModalPastePreview && (
+                    <div className={`p-3 rounded-xl border text-xs space-y-1 ${
+                      dataModalPastePreview.ok
+                        ? 'bg-emerald-500/12 border-emerald-500/40 text-emerald-900 dark:text-emerald-200'
+                        : 'bg-rose-500/12 border-rose-500/40 text-rose-800 dark:text-rose-200'
+                    }`}>
+                      {dataModalPastePreview.ok ? (
+                        <>
+                          <div className="font-bold">
+                            ✓ Ready ({dataModalPastePreview.mode === 'list' ? 'Row List' : dataModalPastePreview.mode === 'transposed' ? 'Transposed' : 'Matrix'} · {dataModalPastePreview.dateOrderUsed}): {dataModalPastePreview.updates.length} cell(s) · {dataModalPastePreview.matchedRows} agent(s) · {dataModalPastePreview.dateCount} date(s)
+                          </div>
+                          <div className="text-[11px] opacity-90">
+                            Dates: <strong>{formatIsoToDmy(dataModalPastePreview.firstDateIso)}</strong>
+                            {dataModalPastePreview.lastDateIso !== dataModalPastePreview.firstDateIso ? ` – ${formatIsoToDmy(dataModalPastePreview.lastDateIso)}` : ''}
+                          </div>
+                          {dataModalPastePreview.skippedOffRoster > 0 && (
+                            <div className="text-[11px] font-semibold">• {dataModalPastePreview.skippedOffRoster} Off-Roster Admin row(s) skipped automatically.</div>
+                          )}
+                          {dataModalPastePreview.unknownCodesCount > 0 && (
+                            <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                              • {dataModalPastePreview.unknownCodesCount} unrecognized shift code(s) skipped ({dataModalPastePreview.unknownCodesSample.join(', ')}).
+                            </div>
+                          )}
+                          {dataModalPastePreview.unmatchedCount > 0 && (
+                            <div className="text-[11px] font-semibold">
+                              • {dataModalPastePreview.unmatchedCount} unmatched name(s) skipped ({dataModalPastePreview.unmatchedSample.join(', ')}).
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <div className="font-semibold">{dataModalPastePreview.error}</div>
+                      )}
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
+                      disabled={!dataModalPastePreview || !dataModalPastePreview.ok}
                       onClick={() => {
-                        if (handleApplySpreadsheetText(pasteText, 'Pasted Rows')) {
+                        if (handleApplySpreadsheetText(pasteText, 'Pasted Rows', dataModalDateOrder)) {
                           setPasteText('');
                           setShowDataModal(false);
                         }
                       }}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold ${btnBurgundy}`}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-45 ${btnBurgundy}`}
                     >
                       Apply Pasted Rows
                     </button>
