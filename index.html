@@ -2138,41 +2138,39 @@
       const [dirSubView, setDirSubView] = useState('cards'); // cards | activity
       const [agentSubTab, setAgentSubTab] = useState('schedule'); // schedule | year | dates | activity
       const [agentScheduleFilter, setAgentScheduleFilter] = useState('all');
+      const [agentScheduleView, setAgentScheduleView] = useState('table'); // table | grid
 
       // Admin Auth & Active Tabs
       const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
-      const [activeAdminName, setActiveAdminName] = useState('');
+      const [activeAdminKey, setActiveAdminKey] = useState('');
       const [activeTab, setActiveTab] = useState('Today'); // Today | Roster | Stats | Daily | Plan | Requests
       const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
-      // Active Calendar Navigation (initialized to live today!)
-      const [selectedMonthIso, setSelectedMonthIso] = useState(() => istNow.iso.slice(0, 7));
+      // Overview, Calendar & Stats Sub-View States
       const [overviewMode, setOverviewMode] = useState('week'); // week | month
+      const [briefingDateIso, setBriefingDateIso] = useState(() => istNow.iso);
       const [overviewWeekStartIso, setOverviewWeekStartIso] = useState(() => getMondayIso(istNow.iso));
       const [overviewMonthIso, setOverviewMonthIso] = useState(() => istNow.iso.slice(0, 7));
-      const [briefingDateIso, setBriefingDateIso] = useState(() => istNow.iso);
-
-      // Team Stats & Daily Counts Sub-views
+      const [selectedMonthIso, setSelectedMonthIso] = useState(() => istNow.iso.slice(0, 7));
       const [statsSubView, setStatsSubView] = useState('matrix'); // matrix | dates
-      const [expandedStatsKey, setExpandedStatsKey] = useState('');
       const [dailySubView, setDailySubView] = useState('table'); // table | activity
-
-      // Date-only inspector state
-      const [datePanelScope, setDatePanelScope] = useState('month');
+      const [expandedStatsKey, setExpandedStatsKey] = useState('');
+      const [datePanelScope, setDatePanelScope] = useState('month'); // month | year
       const [datePanelFilter, setDatePanelFilter] = useState('all');
       const [modalAgent, setModalAgent] = useState(null);
+      const [reqFilter, setReqFilter] = useState('all');
 
-      // Auto-Plan & Draft 1–4 + HC Split Rules States
+      // Undo Stack & Floating Toast
+      const [undoStack, setUndoStack] = useState([]);
+      const [toastMsg, setToastMsg] = useState('');
+      const toastTimerRef = useRef(null);
+      const fileInputRef = useRef(null);
+
+      // Auto-Plan Controls (Draft 1–4, Whole Month, Min 6 HC & Maker/Checker Split Rules)
       const [planScope, setPlanScope] = useState('2'); // '1' | '2' | '3' | '4' | 'MONTH'
-      const [planStartIso, setPlanStartIso] = useState(() => getMondayIso(addDaysIso(istNow.iso, 7)));
+      const [planStartIso, setPlanStartIso] = useState(() => addDaysIso(getMondayIso(istNow.iso), 7));
       const [planMonthIso, setPlanMonthIso] = useState(() => shiftMonthIso(istNow.iso.slice(0, 7), 1));
       const [planMinCheckers, setPlanMinCheckers] = useState(2);
-      const [planMinHc, setPlanMinHc] = useState(() => {
-        try {
-          const saved = Number(localStorage.getItem(STORAGE_KEYS.PLAN_MIN_HC));
-          return [3, 4, 5, 6].includes(saved) ? saved : DEFAULT_MIN_HC;
-        } catch (e) { return DEFAULT_MIN_HC; }
-      });
       const [planSplitMode, setPlanSplitMode] = useState(() => {
         try { return localStorage.getItem(STORAGE_KEYS.PLAN_SPLIT_MODE) === 'FIXED' ? 'FIXED' : 'HC_RULE'; } catch (e) { return 'HC_RULE'; }
       });
@@ -2182,8 +2180,13 @@
           return sanitizeHcSplitRules(raw ? JSON.parse(raw) : DEFAULT_HC_SPLIT_RULES, 8);
         } catch (e) { return sanitizeHcSplitRules(DEFAULT_HC_SPLIT_RULES, 8); }
       });
+      const [planMinHc, setPlanMinHc] = useState(() => {
+        try {
+          const saved = Number(localStorage.getItem(STORAGE_KEYS.PLAN_MIN_HC));
+          return [3, 4, 5, 6].includes(saved) ? saved : DEFAULT_MIN_HC;
+        } catch (e) { return DEFAULT_MIN_HC; }
+      });
       const [showSplitRulesEditor, setShowSplitRulesEditor] = useState(false);
-
       const [savedDrafts, setSavedDrafts] = useState(() => {
         try { return safeParseJsonArray(localStorage.getItem(STORAGE_KEYS.ROSTER_DRAFTS), []); } catch (e) { return []; }
       });
@@ -2194,6 +2197,7 @@
         try { return localStorage.getItem(STORAGE_KEYS.APPLIED_DRAFT_ID) || ''; } catch (e) { return ''; }
       });
 
+      // Persist Auto-Plan & Draft Settings
       useEffect(() => { try { localStorage.setItem(STORAGE_KEYS.PLAN_MIN_HC, String(planMinHc)); } catch (e) {} }, [planMinHc]);
       useEffect(() => { try { localStorage.setItem(STORAGE_KEYS.PLAN_SPLIT_MODE, planSplitMode); } catch (e) {} }, [planSplitMode]);
       useEffect(() => { try { localStorage.setItem(STORAGE_KEYS.PLAN_HC_SPLIT_RULES, JSON.stringify(planHcSplitRules)); } catch (e) {} }, [planHcSplitRules]);
@@ -2201,46 +2205,21 @@
       useEffect(() => { try { localStorage.setItem(STORAGE_KEYS.SELECTED_DRAFT_ID, selectedDraftId); } catch (e) {} }, [selectedDraftId]);
       useEffect(() => { try { localStorage.setItem(STORAGE_KEYS.APPLIED_DRAFT_ID, appliedDraftId); } catch (e) {} }, [appliedDraftId]);
 
-      // Undo Stack (up to 10 snapshots)
-      const [undoStack, setUndoStack] = useState([]);
-      const pushUndo = useCallback((label) => {
-        setUndoStack((prev) => [{ label, cells: JSON.parse(JSON.stringify(cells)) }, ...prev].slice(0, 10));
-      }, [cells]);
-      const handleUndo = useCallback(() => {
-        setUndoStack((prev) => {
-          if (prev.length === 0) return prev;
-          const [latest, ...rest] = prev;
-          setCells(latest.cells);
-          showToast(`Undid: ${latest.label}`);
-          return rest;
-        });
-      }, []);
-
-      // Toast Notification
-      const [toastMsg, setToastMsg] = useState('');
-      const toastTimerRef = useRef(null);
-      const showToast = useCallback((msg) => {
-        setToastMsg(String(msg || ''));
-        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-        toastTimerRef.current = setTimeout(() => setToastMsg(''), 3400);
-      }, []);
-      useEffect(() => () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); }, []);
-
-      // Modals
+      // Modal Visibility & Form States
       const [showUnlockModal, setShowUnlockModal] = useState(false);
       const [unlockAdminId, setUnlockAdminId] = useState('');
       const [unlockPassInput, setUnlockPassInput] = useState('');
-      const [showUnlockPass, setShowUnlockPass] = useState(false);
       const [unlockError, setUnlockError] = useState('');
+      const [showUnlockPass, setShowUnlockPass] = useState(false);
 
       const [showAddDataModal, setShowAddDataModal] = useState(false);
       const [addDataMode, setAddDataMode] = useState('manual'); // manual | paste | sheet
       const [bulkFromIso, setBulkFromIso] = useState(() => istNow.iso);
       const [bulkToIso, setBulkToIso] = useState(() => istNow.iso);
       const [bulkDaysFilter, setBulkDaysFilter] = useState('all'); // all | weekdays | weekend
-      const [bulkSelectedKeys, setBulkSelectedKeys] = useState([]);
       const [bulkShiftCode, setBulkShiftCode] = useState('M');
       const [bulkOnlyEmpty, setBulkOnlyEmpty] = useState(false);
+      const [bulkSelectedKeys, setBulkSelectedKeys] = useState([]);
       const [pasteText, setPasteText] = useState('');
       const [pasteDateOrder, setPasteDateOrder] = useState('AUTO');
 
@@ -2260,7 +2239,7 @@
       const [showNewPass, setShowNewPass] = useState(false);
 
       const [showLogoModal, setShowLogoModal] = useState(false);
-      const [logoDraft, setLogoDraft] = useState(brandLogo);
+      const [logoDraft, setLogoDraft] = useState(() => brandLogo);
 
       const [showRequestModal, setShowRequestModal] = useState(false);
       const [reqType, setReqType] = useState('SL'); // SL | PL | WO_SWAP | SHIFT_SWAP
@@ -2269,88 +2248,689 @@
       const [reqFromIso, setReqFromIso] = useState(() => istNow.iso);
       const [reqToIso, setReqToIso] = useState(() => istNow.iso);
       const [reqReason, setReqReason] = useState('');
-      const [reqFilter, setReqFilter] = useState('all'); // all | Pending | SL | PL | WO | Swap | Approved | Rejected
 
-      const fileInputRef = useRef(null);
+      // Cleanup toast timeout on unmount
+      useEffect(() => () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); }, []);
 
-      // Escape key closes open modals and dropdowns
-      useEffect(() => {
-        const onKeyDown = (e) => {
-          if (e.key === 'Escape') {
-            setMoreMenuOpen(false);
-            setShowUnlockModal(false);
-            setShowAddDataModal(false);
-            setShowSheetModal(false);
-            setShowTeamModal(false);
-            setShowPasscodeModal(false);
-            setShowLogoModal(false);
-            setShowRequestModal(false);
-            setModalAgent(null);
-          }
-        };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
+      // Toast & Undo Helpers
+      const showToast = useCallback((msg) => {
+        setToastMsg(String(msg || ''));
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setToastMsg(''), 3400);
       }, []);
 
-      // Derived lists
-      const rosterAgents = useMemo(() => agents.filter((a) => a.inRoster !== false), [agents]);
-      const offRosterAdmins = useMemo(() => agents.filter((a) => a.inRoster === false), [agents]);
-      const adminAgents = useMemo(() => agents.filter((a) => normalizeRole(a.role) === 'Admin'), [agents]);
-      const viewOnlyCount = agents.length - adminAgents.length;
+      const pushUndo = useCallback((label) => {
+        setUndoStack((prev) => {
+          const snapshot = JSON.parse(JSON.stringify(cells));
+          const next = [...prev, { label, snapshot }];
+          return next.slice(-15);
+        });
+      }, [cells]);
 
-      const selectedAgent = useMemo(
-        () => rosterAgents.find((a) => getAgentKey(a) === selectedAgentKey) || agents.find((a) => getAgentKey(a) === selectedAgentKey) || null,
-        [rosterAgents, agents, selectedAgentKey]
-      );
+      const handleUndo = useCallback(() => {
+        setUndoStack((prev) => {
+          if (prev.length === 0) return prev;
+          const last = prev[prev.length - 1];
+          setCells(last.snapshot);
+          showToast(`Undid: ${last.label}`);
+          return prev.slice(0, -1);
+        });
+      }, [showToast]);
 
-      // Calendar derived lists
-      const selectedYear = Number(selectedMonthIso.slice(0, 4)) || 2026;
-      const activeMonthNum = Number(selectedMonthIso.slice(5, 7)) || 12;
+      // Derived Team Lists & Active Selections
+      const rosterAgents = useMemo(() => agents.filter((a) => a && a.inRoster !== false), [agents]);
+      const adminAgents = useMemo(() => agents.filter((a) => a && normalizeRole(a.role) === 'Admin'), [agents]);
+      const offRosterAdmins = useMemo(() => agents.filter((a) => a && a.inRoster === false), [agents]);
+      const viewOnlyCount = useMemo(() => agents.filter((a) => a && normalizeRole(a.role) !== 'Admin').length, [agents]);
+      const activeAdmin = useMemo(() => adminAgents.find((a) => getAgentKey(a) === activeAdminKey) || adminAgents[0] || null, [adminAgents, activeAdminKey]);
+      const selectedAgent = useMemo(() => agents.find((a) => getAgentKey(a) === selectedAgentKey) || null, [agents, selectedAgentKey]);
+      const agKey = useMemo(() => (selectedAgent ? getAgentKey(selectedAgent) : ''), [selectedAgent]);
+
+      // Derived Calendar Data for Selected Month & Year
+      const selectedYear = useMemo(() => Number((selectedMonthIso || '2026-12').slice(0, 4)) || 2026, [selectedMonthIso]);
+      const activeMonthNum = useMemo(() => Number((selectedMonthIso || '2026-12').slice(5, 7)) || 12, [selectedMonthIso]);
       const selectedMonthLabel = useMemo(() => formatMonthTitle(selectedMonthIso), [selectedMonthIso]);
       const selectedMonthDates = useMemo(() => getMonthDates(selectedMonthIso), [selectedMonthIso]);
       const selectedMonthIsos = useMemo(() => selectedMonthDates.map((d) => d.iso), [selectedMonthDates]);
       const selectedMonthWeeks = useMemo(() => groupDatesIntoWeeks(selectedMonthDates), [selectedMonthDates]);
-      const selectedYearAllIsos = useMemo(() => getDatesInRange(`${selectedYear}-01-01`, `${selectedYear}-12-31`), [selectedYear]);
+      const selectedYearAllIsos = useMemo(() => {
+        const list = [];
+        for (let m = 1; m <= 12; m++) {
+          const md = getMonthDates(`${selectedYear}-${pad2(m)}`);
+          for (let i = 0; i < md.length; i++) list.push(md[i].iso);
+        }
+        return list;
+      }, [selectedYear]);
 
-      // Today summary counts
-      const liveTodayCounts = useMemo(() => calcDayCounts(cells, rosterAgents, istNow.iso), [cells, rosterAgents, istNow.iso]);
+      // Agent Personal Stats & Schedule Filters
+      const monthStats = useMemo(() => calcAgentStatsForDates(cells, agKey, selectedMonthIsos), [cells, agKey, selectedMonthIsos]);
+      const yearStats = useMemo(() => calcAgentStatsForDates(cells, agKey, selectedYearAllIsos), [cells, agKey, selectedYearAllIsos]);
+
+      const schedCounts = useMemo(() => {
+        const out = { all: selectedMonthDates.length, maker: 0, checker: 0, wo: 0, sl: 0, pl: 0, tr: 0 };
+        if (!agKey) return out;
+        const map = cells[agKey] || {};
+        selectedMonthDates.forEach((d) => {
+          const c = map[d.iso] || '';
+          if (c === 'M' || c === 'P') out.maker += 1;
+          else if (c === 'C') out.checker += 1;
+          else if (c === 'WO') out.wo += 1;
+          else if (c === 'SL') out.sl += 1;
+          else if (c === 'PL') out.pl += 1;
+          else if (c === 'TR') out.tr += 1;
+        });
+        return out;
+      }, [agKey, cells, selectedMonthDates]);
+
+      const filteredDays = useMemo(() => {
+        if (!agKey) return [];
+        const map = cells[agKey] || {};
+        return selectedMonthDates.filter((d) => {
+          const c = map[d.iso] || '';
+          if (agentScheduleFilter === 'all') return true;
+          if (agentScheduleFilter === 'maker') return c === 'M' || c === 'P';
+          if (agentScheduleFilter === 'checker') return c === 'C';
+          if (agentScheduleFilter === 'wo') return c === 'WO';
+          if (agentScheduleFilter === 'sl') return c === 'SL';
+          if (agentScheduleFilter === 'pl') return c === 'PL';
+          if (agentScheduleFilter === 'tr') return c === 'TR';
+          return true;
+        });
+      }, [agKey, cells, selectedMonthDates, agentScheduleFilter]);
+
+      // Today & Overview Briefing Analytics
+      const todayCounts = useMemo(() => calcDayCounts(cells, rosterAgents, istNow.iso), [cells, rosterAgents, istNow.iso]);
       const briefingCounts = useMemo(() => calcDayCounts(cells, rosterAgents, briefingDateIso), [cells, rosterAgents, briefingDateIso]);
-
       const overviewWeekIsos = useMemo(() => Array.from({ length: 7 }, (_, i) => addDaysIso(overviewWeekStartIso, i)), [overviewWeekStartIso]);
-      const overviewDisplayIsos = useMemo(() => {
-        if (overviewMode === 'month') return getMonthDates(overviewMonthIso).map((d) => d.iso);
-        return overviewWeekIsos;
-      }, [overviewMode, overviewMonthIso, overviewWeekIsos]);
 
       const overviewSummaryRows = useMemo(() => {
-        return overviewDisplayIsos.map((iso) => {
-          const dt = parseIsoUtc(iso);
-          const dow = dt.getUTCDay();
+        const list = overviewMode === 'week' ? overviewWeekIsos : getMonthDates(overviewMonthIso).map((d) => d.iso);
+        return list.map((iso) => {
+          const dow = parseIsoUtc(iso).getUTCDay();
           return {
             iso,
-            label: `${DAY_SHORT[dow]}, ${formatIsoToDmy(iso)}`,
-            isWeekend: dow === 0 || dow === 6,
+            label: formatIsoToShort(iso),
             isToday: iso === istNow.iso,
+            isWeekend: dow === 0 || dow === 6,
             ...calcDayCounts(cells, rosterAgents, iso)
           };
         });
-      }, [overviewDisplayIsos, cells, rosterAgents, istNow.iso]);
+      }, [overviewMode, overviewWeekIsos, overviewMonthIso, istNow.iso, cells, rosterAgents]);
 
-      const overviewTotals = useMemo(() => {
-        return overviewSummaryRows.reduce((acc, r) => ({
-          hc: acc.hc + r.hc,
-          maker: acc.maker + r.maker,
-          checker: acc.checker + r.checker,
-          wo: acc.wo + r.wo,
-          sl: acc.sl + r.sl,
-          pl: acc.pl + r.pl,
-          hd: acc.hd + r.hd,
-          mh: acc.mh + r.mh,
-          oh: acc.oh + r.oh
-        }), { hc: 0, maker: 0, checker: 0, wo: 0, sl: 0, pl: 0, hd: 0, mh: 0, oh: 0 });
-      }, [overviewSummaryRows]);
+      const overviewTotals = useMemo(() => overviewSummaryRows.reduce((acc, r) => ({
+        hc: acc.hc + r.hc,
+        maker: acc.maker + r.maker,
+        checker: acc.checker + r.checker,
+        wo: acc.wo + r.wo,
+        sl: acc.sl + r.sl,
+        pl: acc.pl + r.pl,
+        hd: acc.hd + r.hd,
+        mh: acc.mh + r.mh,
+        oh: acc.oh + r.oh
+      }), { hc: 0, maker: 0, checker: 0, wo: 0, sl: 0, pl: 0, hd: 0, mh: 0, oh: 0 }), [overviewSummaryRows]);
 
-      // Live IST Clock Tick (also triggers silent 12:00 AM IST rollover & refresh on date change)
+      // Auto-Plan Scope & Selected Draft Analytics
+      const resolvedPlanRange = useMemo(() => {
+        if (planScope === 'MONTH') {
+          const mDates = getMonthDates(planMonthIso);
+          return {
+            startIso: mDates[0].iso,
+            endIso: mDates[mDates.length - 1].iso,
+            label: formatMonthTitle(planMonthIso),
+            scopeKey: `MONTH-${planMonthIso}`
+          };
+        }
+        const nWeeks = Math.max(1, Math.min(4, Number(planScope) || 2));
+        const startIso = getMondayIso(planStartIso);
+        const endIso = addDaysIso(startIso, nWeeks * 7 - 1);
+        return {
+          startIso,
+          endIso,
+          label: `${nWeeks} Week${nWeeks > 1 ? 's' : ''} (${formatIsoCompact(startIso)} – ${formatIsoCompact(endIso)})`,
+          scopeKey: `${nWeeks}W-${startIso}`
+        };
+      }, [planScope, planMonthIso, planStartIso]);
+
+      const selectedDraft = useMemo(() => {
+        if (!savedDrafts.length) return null;
+        return savedDrafts.find((d) => d.id === selectedDraftId) || savedDrafts[0];
+      }, [savedDrafts, selectedDraftId]);
+
+      const selectedDraftAnalytics = useMemo(
+        () => (selectedDraft ? computeDraftAnalytics(selectedDraft, agents, planMinHc) : null),
+        [selectedDraft, agents, planMinHc]
+      );
+
+      // Filtered Requests & Pending Count
+      const pendingReqCount = useMemo(() => requests.filter((r) => r.status === 'Pending').length, [requests]);
+      const filteredRequests = useMemo(() => {
+        return requests.filter((r) => {
+          if (reqFilter === 'all') return true;
+          if (reqFilter === 'Swap') return String(r.type || '').includes('SWAP');
+          if (reqFilter === 'Pending' || reqFilter === 'Approved' || reqFilter === 'Rejected') return r.status === reqFilter;
+          return r.type === reqFilter;
+        });
+      }, [requests, reqFilter]);
+
+      // Bulk Add & Copy-Paste Live Previews
+      const bulkPreviewInfo = useMemo(() => {
+        if (!bulkFromIso || !bulkToIso || bulkFromIso > bulkToIso) return { isos: [], count: 0 };
+        const isos = getDatesInRange(bulkFromIso, bulkToIso).filter((iso) => {
+          const dow = parseIsoUtc(iso).getUTCDay();
+          const isWknd = dow === 0 || dow === 6;
+          if (bulkDaysFilter === 'weekdays') return !isWknd;
+          if (bulkDaysFilter === 'weekend') return isWknd;
+          return true;
+        });
+        let count = 0;
+        bulkSelectedKeys.forEach((key) => {
+          isos.forEach((iso) => {
+            const existing = (cells[key] && cells[key][iso]) || '';
+            if (!bulkOnlyEmpty || !existing) count += 1;
+          });
+        });
+        return { isos, count };
+      }, [bulkFromIso, bulkToIso, bulkDaysFilter, bulkSelectedKeys, bulkOnlyEmpty, cells]);
+
+      const addModalPastePreview = useMemo(() => {
+        if (!pasteText.trim()) return null;
+        return parseSpreadsheetText(pasteText, agents, pasteDateOrder, selectedYear);
+      }, [pasteText, agents, pasteDateOrder, selectedYear]);
+
+      const sheetModalPastePreview = useMemo(() => {
+        if (!sheetPasteText.trim()) return null;
+        return parseSpreadsheetText(sheetPasteText, agents, sheetPasteOrder, selectedYear);
+      }, [sheetPasteText, agents, sheetPasteOrder, selectedYear]);
+
+      // Color-Coded Admin Tabs Configuration
+      const adminTabs = useMemo(() => [
+        { id: 'Today',    label: 'Today',        short: 'Today',  color: 'bg-indigo-600 text-white border-indigo-600',   badge: 0 },
+        { id: 'Roster',   label: 'Roster',       short: 'Roster', color: 'bg-emerald-600 text-white border-emerald-600', badge: 0 },
+        { id: 'Stats',    label: 'Team Stats',   short: 'Stats',  color: 'bg-violet-600 text-white border-violet-600',   badge: 0 },
+        { id: 'Daily',    label: 'Daily Counts', short: 'Daily',  color: 'bg-sky-600 text-white border-sky-600',         badge: 0 },
+        { id: 'Plan',     label: 'Auto-Plan',    short: 'Plan',   color: 'bg-amber-500 text-white border-amber-500',     badge: 0 },
+        { id: 'Requests', label: 'Requests',     short: 'Req',    color: 'bg-rose-600 text-white border-rose-600',       badge: pendingReqCount }
+      ], [pendingReqCount]);
+
+      // Consistent Accessible Theme Tokens
+      const cardCls = isDark
+        ? 'glass-dark border-slate-700/80 text-slate-100'
+        : 'glass-light border-slate-200/90 text-slate-900 shadow-sm';
+      const inputCls = isDark
+        ? 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-500'
+        : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400';
+      const btnSecondary = isDark
+        ? 'bg-slate-800 border-slate-700 text-slate-100 hover:bg-slate-700'
+        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50';
+      const mutedCls = isDark ? 'text-slate-400' : 'text-slate-500';
+
+      /* --- Navigation & Auth Handlers --- */
+
+      const handleSelectAgent = useCallback((ag) => {
+        if (!ag) return;
+        setSelectedAgentKey(getAgentKey(ag));
+        setHomeDropdownValue('');
+        setAgentSubTab('schedule');
+        setAgentScheduleFilter('all');
+        setAppView('AGENT');
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+      }, []);
+
+      const handleOpenUnlock = useCallback(() => {
+        if (isAdminUnlocked) {
+          setAppView('ADMIN');
+          return;
+        }
+        setUnlockAdminId(adminAgents[0] ? getAgentKey(adminAgents[0]) : '');
+        setUnlockPassInput('');
+        setUnlockError('');
+        setShowUnlockPass(false);
+        setShowUnlockModal(true);
+      }, [isAdminUnlocked, adminAgents]);
+
+      const handleUnlockSubmit = useCallback((e) => {
+        e.preventDefault();
+        const expected = adminPasscode || DEFAULT_SHARED_PASSCODE;
+        if (unlockPassInput.trim() !== expected) {
+          setUnlockError('Incorrect Admin passcode. Please try again.');
+          return;
+        }
+        const chosen = adminAgents.find((a) => getAgentKey(a) === unlockAdminId) || adminAgents[0];
+        setActiveAdminKey(chosen ? getAgentKey(chosen) : '');
+        setIsAdminUnlocked(true);
+        setShowUnlockModal(false);
+        setUnlockPassInput('');
+        setUnlockError('');
+        setAppView('ADMIN');
+        showToast(`Unlocked as ${chosen ? chosen.empName : 'Admin'}`);
+      }, [adminPasscode, unlockPassInput, unlockAdminId, adminAgents, showToast]);
+
+      const handleLock = useCallback(() => {
+        setIsAdminUnlocked(false);
+        setMoreMenuOpen(false);
+        setAppView('HOME');
+        showToast('Returned to View-Only mode.');
+      }, [showToast]);
+
+      /* --- Roster Editing, Bulk Fill & Google Sheet Sync Handlers --- */
+
+      const handleCellChange = useCallback((agentKey, iso, newCode) => {
+        pushUndo(`Edit ${formatIsoToDmy(iso)}`);
+        setCells((prev) => {
+          const next = JSON.parse(JSON.stringify(prev || {}));
+          if (!next[agentKey]) next[agentKey] = {};
+          if (!newCode) delete next[agentKey][iso];
+          else next[agentKey][iso] = newCode;
+          return next;
+        });
+      }, [pushUndo]);
+
+      const openAddDataModal = useCallback(({ mode = 'manual', fromIso, toIso } = {}) => {
+        setAddDataMode(mode);
+        setBulkFromIso(fromIso || istNow.iso);
+        setBulkToIso(toIso || fromIso || istNow.iso);
+        setBulkDaysFilter('all');
+        setBulkOnlyEmpty(false);
+        setBulkSelectedKeys(rosterAgents.map((a) => getAgentKey(a)));
+        setShowAddDataModal(true);
+      }, [istNow.iso, rosterAgents]);
+
+      const handleApplyBulkFill = useCallback(() => {
+        if (!bulkSelectedKeys.length) { showToast('Select at least one roster agent.'); return; }
+        if (!bulkPreviewInfo.isos.length) { showToast('Select a valid date range.'); return; }
+        pushUndo(`Bulk fill ${bulkShiftCode === 'CLEAR' ? 'clear' : bulkShiftCode}`);
+        let updatedCount = 0;
+        setCells((prev) => {
+          const next = JSON.parse(JSON.stringify(prev || {}));
+          bulkSelectedKeys.forEach((key) => {
+            if (!next[key]) next[key] = {};
+            bulkPreviewInfo.isos.forEach((iso) => {
+              const existing = next[key][iso] || '';
+              if (bulkOnlyEmpty && existing) return;
+              if (bulkShiftCode === 'CLEAR') delete next[key][iso];
+              else next[key][iso] = bulkShiftCode;
+              updatedCount += 1;
+            });
+          });
+          return next;
+        });
+        const firstIso = bulkPreviewInfo.isos[0];
+        if (firstIso) {
+          setSelectedMonthIso(firstIso.slice(0, 7));
+          setOverviewWeekStartIso(getMondayIso(firstIso));
+          setBriefingDateIso(firstIso);
+        }
+        setShowAddDataModal(false);
+        showToast(`Updated ${updatedCount} cell(s).`);
+      }, [bulkSelectedKeys, bulkPreviewInfo, bulkOnlyEmpty, bulkShiftCode, pushUndo, showToast]);
+
+      const handleApplySpreadsheetText = useCallback((rawText, dateOrderPref = 'AUTO', sourceLabel = 'Google Sheet', opts = {}) => {
+        const silent = Boolean(opts && opts.silent);
+        const parsed = parseSpreadsheetText(rawText, agents, dateOrderPref, selectedYear);
+        if (parsed.matchedCells === 0) {
+          if (!silent) {
+            const hint = parsed.warnings[0] || (parsed.unrecognizedCodes.length ? `Unrecognized codes: ${parsed.unrecognizedCodes.join(', ')}` : '0 valid cells matched.');
+            showToast(`Import skipped — ${hint}`);
+          }
+          return false;
+        }
+        if (!silent) pushUndo(`Import from ${sourceLabel}`);
+        setCells((prev) => {
+          const next = JSON.parse(JSON.stringify(prev || {}));
+          Object.entries(parsed.updates).forEach(([key, isoMap]) => {
+            if (!next[key]) next[key] = {};
+            Object.entries(isoMap).forEach(([iso, code]) => { next[key][iso] = code; });
+          });
+          return next;
+        });
+        const now = getIstDateParts(new Date());
+        setLastSyncStr(`${sourceLabel} · ${now.timeStr.slice(0, 5)} IST`);
+        const firstIso = parsed.dates[0];
+        const lastIso = parsed.dates[parsed.dates.length - 1];
+        if (firstIso && !silent) {
+          const coversToday = now.iso >= firstIso && now.iso <= lastIso;
+          setSelectedMonthIso(coversToday ? now.iso.slice(0, 7) : firstIso.slice(0, 7));
+          setOverviewMonthIso(coversToday ? now.iso.slice(0, 7) : firstIso.slice(0, 7));
+          setOverviewWeekStartIso(getMondayIso(coversToday ? now.iso : firstIso));
+          setBriefingDateIso(coversToday ? now.iso : firstIso);
+        }
+        if (!silent) {
+          let msg = `Updated ${parsed.matchedCells} shift(s) (${formatIsoToDmy(firstIso)} – ${formatIsoToDmy(lastIso)}).`;
+          if (parsed.skippedOffRoster.length) msg += ` Skipped Off-Roster: ${parsed.skippedOffRoster.join(', ')}.`;
+          showToast(msg);
+        }
+        return true;
+      }, [agents, selectedYear, pushUndo, showToast]);
+
+      const handleSyncSheet = useCallback(async (opts = {}) => {
+        const silent = Boolean(opts && opts.silent);
+        const urlToUse = String(opts && opts.urlOverride !== undefined ? opts.urlOverride : sheetUrl).trim();
+        if (!urlToUse) {
+          if (!silent) showToast('Add your Google Sheet link in Google Sheet Sync & Paste first.');
+          return false;
+        }
+        if (!silent) setIsSyncing(true);
+        try {
+          const resp = await fetch(toGoogleSheetCsvUrl(urlToUse), { cache: 'no-store' });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const text = await resp.text();
+          if (text.trim().startsWith('<!DOCTYPE') || text.toLowerCase().includes('<html')) {
+            throw new Error('Sheet is private — set sharing to "Anyone with the link → Viewer".');
+          }
+          return handleApplySpreadsheetText(text, 'AUTO', 'Sheet Sync', { silent });
+        } catch (err) {
+          if (!silent) {
+            showToast(`Sheet sync failed (${err && err.message ? err.message : 'CORS/network'}). You can paste rows directly instead.`);
+          }
+          return false;
+        } finally {
+          if (!silent) setIsSyncing(false);
+        }
+      }, [sheetUrl, handleApplySpreadsheetText, showToast]);
+
+      const handleFileUpload = useCallback((e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const content = String((ev && ev.target && ev.target.result) || '');
+          if (handleApplySpreadsheetText(content, 'AUTO', file.name)) {
+            setShowAddDataModal(false);
+            setShowSheetModal(false);
+          }
+        };
+        reader.onerror = () => showToast('Could not read the selected file.');
+        reader.readAsText(file);
+        e.target.value = '';
+      }, [handleApplySpreadsheetText, showToast]);
+
+      const handleCopyMonthTemplate = useCallback(() => {
+        const header = ['Emp ID', 'Agent Name', ...selectedMonthDates.map((d) => d.dmy)].join('\t');
+        const rows = rosterAgents.map((ag) => {
+          const k = getAgentKey(ag);
+          const map = cells[k] || {};
+          return [ag.empId, ag.empName, ...selectedMonthDates.map((d) => map[d.iso] || '')].join('\t');
+        });
+        if (copyTextSafe([header, ...rows].join('\n'))) {
+          showToast(`Copied ${selectedMonthLabel} TSV template.`);
+        }
+      }, [selectedMonthDates, rosterAgents, cells, selectedMonthLabel, showToast]);
+
+      const handleExportCsv = useCallback(() => {
+        try {
+          const csvEsc = (v) => `"${String(v === undefined || v === null ? '' : v).replace(/"/g, '""')}"`;
+          const header = [
+            'Emp ID', 'Agent Name', ...selectedMonthDates.map((d) => d.dmy),
+            'HC', 'Maker', 'Checker', 'M+C', 'TR', 'WO', 'Sat/Sun WO', 'SL', 'PL', 'HD', 'MH', 'OH'
+          ];
+          const lines = [header.map(csvEsc).join(',')];
+          rosterAgents.forEach((ag) => {
+            const k = getAgentKey(ag);
+            const map = cells[k] || {};
+            const st = calcAgentStatsForDates(cells, k, selectedMonthIsos);
+            const row = [
+              ag.empId, ag.empName, ...selectedMonthDates.map((d) => map[d.iso] || ''),
+              st.hc, st.maker, st.checker, st.mcTotal, st.tr, st.wo, `${st.weekendWo} (${st.satWo}S/${st.sunWo}U)`,
+              st.sl, st.pl, st.hd, st.mh, st.oh
+            ];
+            lines.push(row.map(csvEsc).join(','));
+          });
+          const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `VCIP_Roster_${selectedMonthIso}.csv`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showToast(`Downloaded VCIP_Roster_${selectedMonthIso}.csv`);
+        } catch (err) {
+          showToast('CSV export failed in this browser.');
+        }
+      }, [selectedMonthDates, selectedMonthIsos, selectedMonthIso, rosterAgents, cells, showToast]);
+
+      const handleAutoFillBlankWeek = useCallback((mondayIso) => {
+        const endIso = addDaysIso(mondayIso, 6);
+        pushUndo(`Auto-fill week ${formatIsoToDmy(mondayIso)}`);
+        setCells((prev) => generateBalancedScheduleForRange(prev, rosterAgents, mondayIso, endIso, true));
+        showToast(`Filled blank cells for ${formatIsoCompact(mondayIso)} – ${formatIsoCompact(endIso)}.`);
+      }, [rosterAgents, pushUndo, showToast]);
+
+      /* --- Auto-Plan & Draft 1–4 Handlers --- */
+
+      const handleGenerateAllDrafts = useCallback(() => {
+        if (!rosterAgents.length) { showToast('Add at least one In-Roster agent first.'); return; }
+        const drafts = DRAFT_VARIANTS.map((v) =>
+          buildRosterDraftVariant({
+            id: `draft-${v.idx + 1}-${resolvedPlanRange.scopeKey}`,
+            label: v.label,
+            strategyName: v.strategyName,
+            description: v.description,
+            rosterAgents,
+            startIso: resolvedPlanRange.startIso,
+            endIso: resolvedPlanRange.endIso,
+            scopeKey: resolvedPlanRange.scopeKey,
+            scopeLabel: resolvedPlanRange.label,
+            minCheckers: planMinCheckers,
+            minHc: planMinHc,
+            hcSplitMode: planSplitMode,
+            hcSplitRules: planHcSplitRules,
+            variantIdx: v.idx,
+            seed: 0
+          })
+        ).filter(Boolean);
+        setSavedDrafts(drafts);
+        if (drafts[0]) setSelectedDraftId(drafts[0].id);
+        showToast(`Generated 4 drafts for ${resolvedPlanRange.label}.`);
+      }, [rosterAgents, resolvedPlanRange, planMinCheckers, planMinHc, planSplitMode, planHcSplitRules, showToast]);
+
+      const handleShuffleDraft = useCallback((draft) => {
+        if (!draft) return;
+        const vDef = DRAFT_VARIANTS[draft.variantIdx] || DRAFT_VARIANTS[0];
+        const nextSeed = ((Number(draft.seed) || 0) + 1) % 10;
+        const updated = buildRosterDraftVariant({
+          id: draft.id,
+          label: draft.label,
+          strategyName: vDef.strategyName,
+          description: vDef.description,
+          rosterAgents,
+          startIso: draft.startIso,
+          endIso: draft.endIso,
+          scopeKey: draft.scopeKey,
+          scopeLabel: draft.scopeLabel,
+          minCheckers: planMinCheckers,
+          minHc: planMinHc,
+          hcSplitMode: planSplitMode,
+          hcSplitRules: planHcSplitRules,
+          variantIdx: draft.variantIdx,
+          seed: nextSeed
+        });
+        if (!updated) return;
+        setSavedDrafts((prev) => prev.map((item) => (item.id === draft.id ? updated : item)));
+        setSelectedDraftId(updated.id);
+        showToast(`Shuffled ${draft.label} lineup.`);
+      }, [rosterAgents, planMinCheckers, planMinHc, planSplitMode, planHcSplitRules, showToast]);
+
+      const handleApplyDraft = useCallback((draft) => {
+        if (!draft || !draft.cells) return;
+        pushUndo(`Apply ${draft.label} (${draft.scopeLabel})`);
+        setCells((prev) => {
+          const next = JSON.parse(JSON.stringify(prev || {}));
+          rosterAgents.forEach((ag) => {
+            const k = getAgentKey(ag);
+            if (!next[k]) next[k] = {};
+            const src = draft.cells[k] || {};
+            Object.entries(src).forEach(([iso, code]) => { next[k][iso] = code; });
+          });
+          return next;
+        });
+        setAppliedDraftId(draft.id);
+        if (draft.startIso) {
+          setSelectedMonthIso(draft.startIso.slice(0, 7));
+          setOverviewWeekStartIso(getMondayIso(draft.startIso));
+          setBriefingDateIso(draft.startIso);
+        }
+        setActiveTab('Roster');
+        showToast(`Applied ${draft.label} (${draft.strategyName}) to Roster.`);
+      }, [rosterAgents, pushUndo, showToast]);
+
+      const handleRebalanceMakerCheckerOnly = useCallback(() => {
+        const isos = getDatesInRange(resolvedPlanRange.startIso, resolvedPlanRange.endIso);
+        if (!isos.length || !rosterAgents.length) { showToast('No dates or roster agents to rebalance.'); return; }
+        pushUndo(`Rebalance M/C (${resolvedPlanRange.label})`);
+        const checkerTotals = {};
+        rosterAgents.forEach((ag) => { checkerTotals[getAgentKey(ag)] = 0; });
+        let changed = 0;
+        setCells((prev) => {
+          const next = JSON.parse(JSON.stringify(prev || {}));
+          isos.forEach((iso) => {
+            const workingKeys = rosterAgents
+              .map((ag) => getAgentKey(ag))
+              .filter((k) => {
+                const c = next[k] && next[k][iso];
+                return c === 'M' || c === 'P' || c === 'C';
+              });
+            if (!workingKeys.length) return;
+            const split = resolveMakerCheckerSplit(workingKeys.length, planSplitMode, planHcSplitRules, planMinCheckers);
+            const ranked = workingKeys.slice().sort((a, b) => (checkerTotals[a] || 0) - (checkerTotals[b] || 0));
+            const checkerSet = new Set(ranked.slice(0, split.checkers));
+            workingKeys.forEach((k) => {
+              const target = checkerSet.has(k) ? 'C' : 'M';
+              if (target === 'C') checkerTotals[k] = (checkerTotals[k] || 0) + 1;
+              if (next[k][iso] !== target) {
+                next[k][iso] = target;
+                changed += 1;
+              }
+            });
+          });
+          return next;
+        });
+        showToast(`Rebalanced ${changed} M/C cell(s) using active HC rule (WOs & leaves kept).`);
+      }, [resolvedPlanRange, rosterAgents, planSplitMode, planHcSplitRules, planMinCheckers, pushUndo, showToast]);
+
+      /* --- Leave & Swap Request Handlers --- */
+
+      const openRequestModal = useCallback((defaultType = 'SL', presetAgent = null) => {
+        const defaultAg = presetAgent || rosterAgents[0] || agents[0];
+        const defaultKey = defaultAg ? getAgentKey(defaultAg) : '';
+        const other = rosterAgents.find((a) => getAgentKey(a) !== defaultKey);
+        setReqType(defaultType);
+        setReqAgentKey(defaultKey);
+        setReqSwapKey(other ? getAgentKey(other) : '');
+        setReqFromIso(istNow.iso);
+        setReqToIso(istNow.iso);
+        setReqReason('');
+        setShowRequestModal(true);
+      }, [rosterAgents, agents, istNow.iso]);
+
+      const handleSubmitRequest = useCallback((e) => {
+        e.preventDefault();
+        const ag = agents.find((a) => getAgentKey(a) === reqAgentKey);
+        if (!ag) { showToast('Please select an agent.'); return; }
+        const fromIso = reqFromIso || istNow.iso;
+        const toIso = reqToIso && reqToIso >= fromIso ? reqToIso : fromIso;
+        const swapAg = reqType.includes('SWAP') ? agents.find((a) => getAgentKey(a) === reqSwapKey) : null;
+        const now = getIstDateParts(new Date());
+        const newReq = {
+          id: `req-${Date.now()}`,
+          type: reqType,
+          agentKey: getAgentKey(ag),
+          empId: ag.empId,
+          agentName: ag.empName,
+          swapWithKey: swapAg ? getAgentKey(swapAg) : '',
+          swapWithName: swapAg ? swapAg.empName : '',
+          fromIso,
+          toIso,
+          reason: reqReason.trim() || `${reqType === 'SL' ? 'Sick Leave' : reqType === 'PL' ? 'Privilege Leave' : reqType.replace('_', ' ')} request`,
+          status: 'Pending',
+          createdAt: `${now.dmy} ${now.timeStr.slice(0, 5)} IST`
+        };
+        setRequests((prev) => [newReq, ...prev]);
+        setShowRequestModal(false);
+        showToast(`Submitted ${reqType.replace('_', ' ')} request for ${ag.empName}.`);
+      }, [agents, reqAgentKey, reqType, reqSwapKey, reqFromIso, reqToIso, reqReason, istNow.iso, showToast]);
+
+      const handleApproveRequest = useCallback((req) => {
+        const isos = getDatesInRange(req.fromIso, req.toIso || req.fromIso);
+        pushUndo(`Approve ${req.type} for ${req.agentName}`);
+        setCells((prev) => {
+          const next = JSON.parse(JSON.stringify(prev || {}));
+          if (!next[req.agentKey]) next[req.agentKey] = {};
+          if (req.type === 'SL' || req.type === 'PL') {
+            isos.forEach((iso) => { next[req.agentKey][iso] = req.type; });
+          } else if (req.swapWithKey && next[req.swapWithKey]) {
+            isos.forEach((iso) => {
+              const aCode = next[req.agentKey][iso] || '';
+              const bCode = next[req.swapWithKey][iso] || '';
+              next[req.agentKey][iso] = bCode || (req.type === 'WO_SWAP' ? 'WO' : aCode);
+              next[req.swapWithKey][iso] = aCode || bCode;
+            });
+          } else if (req.type === 'WO_SWAP') {
+            isos.forEach((iso) => { next[req.agentKey][iso] = 'WO'; });
+          }
+          return next;
+        });
+        setRequests((prev) => prev.map((r) => (r.id === req.id ? { ...r, status: 'Approved' } : r)));
+        showToast(`Approved ${req.type.replace('_', ' ')} for ${req.agentName}.`);
+      }, [pushUndo, showToast]);
+
+      const handleRejectRequest = useCallback((reqId) => {
+        setRequests((prev) => prev.map((r) => (r.id === reqId ? { ...r, status: 'Rejected' } : r)));
+        showToast('Request marked Rejected.');
+      }, [showToast]);
+
+      /* --- Team & Admins Management Handlers --- */
+
+      const handleAddMember = useCallback((e) => {
+        e.preventDefault();
+        const empName = newMemberName.trim();
+        if (!empName) { showToast('Enter the member name.'); return; }
+        const empId = newMemberId.trim().toUpperCase() || `RZP${Math.floor(1000 + Math.random() * 8999)}`;
+        if (agents.some((a) => getAgentKey(a) === empId)) {
+          showToast(`Emp ID ${empId} already exists.`);
+          return;
+        }
+        setAgents((prev) => [...prev, { empId, empName, role: normalizeRole(newMemberRole), inRoster: newMemberInRoster }]);
+        setNewMemberId('');
+        setNewMemberName('');
+        setNewMemberRole('ViewOnly');
+        setNewMemberInRoster(true);
+        showToast(`Added ${empName} (${empId}).`);
+      }, [newMemberName, newMemberId, newMemberRole, newMemberInRoster, agents, showToast]);
+
+      const handleToggleRole = useCallback((key) => {
+        const target = agents.find((a) => getAgentKey(a) === key);
+        if (!target) return;
+        const currentlyAdmin = normalizeRole(target.role) === 'Admin';
+        if (currentlyAdmin && adminAgents.length <= 1) {
+          showToast('At least 1 Admin must remain.');
+          return;
+        }
+        setAgents((prev) => prev.map((a) => (getAgentKey(a) === key ? { ...a, role: currentlyAdmin ? 'ViewOnly' : 'Admin' } : a)));
+        showToast(`${target.empName} is now ${currentlyAdmin ? 'ViewOnly' : 'Admin'}.`);
+      }, [agents, adminAgents.length, showToast]);
+
+      const handleToggleInRoster = useCallback((key) => {
+        setAgents((prev) => prev.map((a) => (getAgentKey(a) === key ? { ...a, inRoster: a.inRoster === false } : a)));
+      }, []);
+
+      const handleDeleteMember = useCallback((key) => {
+        const target = agents.find((a) => getAgentKey(a) === key);
+        if (!target) return;
+        if (normalizeRole(target.role) === 'Admin' && adminAgents.length <= 1) {
+          showToast('Cannot remove the only remaining Admin.');
+          setConfirmDeleteKey('');
+          return;
+        }
+        setAgents((prev) => prev.filter((a) => getAgentKey(a) !== key));
+        if (selectedAgentKey === key) { setSelectedAgentKey(''); setAppView('HOME'); }
+        setConfirmDeleteKey('');
+        showToast(`Removed ${target.empName}.`);
+      }, [agents, adminAgents.length, selectedAgentKey, showToast]);
+
+      /* --- Background Timers: Live IST Clock, 5-Min Sync, Always-On Hidden 12:00 AM IST Rollover --- */
+
       useEffect(() => {
         const id = setInterval(() => {
           const next = getIstDateParts(new Date());
@@ -2370,99 +2950,12 @@
         return () => clearInterval(id);
       }, []);
 
-      /* -----------------------------------------------------------------------
-         SPREADSHEET APPLY / SYNC & SILENT 12:00 AM IST AUTO-UPDATE
-      ----------------------------------------------------------------------- */
-
-      const handleApplySpreadsheetText = useCallback((rawText, dateOrderPref = 'AUTO', sourceLabel = 'Google Sheet', opts = {}) => {
-        const silent = Boolean(opts && opts.silent);
-        const parsed = parseSpreadsheetText(rawText, agents, dateOrderPref, selectedYear);
-        if (parsed.matchedCells === 0) {
-          if (!silent) {
-            const hint = parsed.warnings[0] || (parsed.unrecognizedCodes.length
-              ? `Unrecognized codes: ${parsed.unrecognizedCodes.join(', ')}`
-              : '0 valid cells matched.');
-            showToast(`Import skipped — ${hint}`);
-          }
-          return false;
-        }
-        pushUndo(`Import from ${sourceLabel}`);
-        setCells((prev) => {
-          const next = JSON.parse(JSON.stringify(prev));
-          Object.entries(parsed.updates).forEach(([key, isoMap]) => {
-            if (!next[key]) next[key] = {};
-            Object.entries(isoMap).forEach(([iso, code]) => { next[key][iso] = code; });
-          });
-          return next;
-        });
-        const now = getIstDateParts(new Date());
-        setLastSyncStr(`${sourceLabel} · ${now.timeStr.slice(0, 5)} IST`);
-
-        const firstIso = parsed.dates[0];
-        const lastIso = parsed.dates[parsed.dates.length - 1];
-        if (firstIso) {
-          const coversToday = now.iso >= firstIso && now.iso <= lastIso;
-          if (!silent) {
-            setSelectedMonthIso(firstIso.slice(0, 7));
-            if (coversToday) {
-              setOverviewMonthIso(now.iso.slice(0, 7));
-              setOverviewWeekStartIso(getMondayIso(now.iso));
-              setBriefingDateIso(now.iso);
-            } else {
-              setOverviewMonthIso(firstIso.slice(0, 7));
-              setOverviewWeekStartIso(getMondayIso(firstIso));
-              setBriefingDateIso(firstIso);
-            }
-          } else if (coversToday) {
-            setOverviewMonthIso(now.iso.slice(0, 7));
-            setOverviewWeekStartIso(getMondayIso(now.iso));
-            setBriefingDateIso(now.iso);
-          }
-        }
-        if (!silent) {
-          let msg = `Updated ${parsed.matchedCells} shift(s) (${formatIsoToDmy(firstIso)} – ${formatIsoToDmy(lastIso)}).`;
-          if (parsed.skippedOffRoster.length) msg += ` Skipped Off-Roster: ${parsed.skippedOffRoster.join(', ')}.`;
-          showToast(msg);
-        }
-        return true;
-      }, [agents, selectedYear, pushUndo, showToast]);
-
-      const handleSyncSheet = useCallback(async (opts = {}) => {
-        const silent = Boolean(opts && opts.silent);
-        const urlToUse = String(opts.urlOverride !== undefined ? opts.urlOverride : sheetUrl).trim();
-        if (!urlToUse) {
-          if (!silent) showToast('Add your Google Sheet link in Sheet Sync & Paste first.');
-          return false;
-        }
-        if (!silent) setIsSyncing(true);
-        try {
-          const resp = await fetch(toGoogleSheetCsvUrl(urlToUse), { cache: 'no-store' });
-          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-          const text = await resp.text();
-          if (/<!doctype html|<html/i.test(text.slice(0, 300))) {
-            throw new Error('Sheet is private. Set sharing to "Anyone with the link → Viewer".');
-          }
-          const ok = handleApplySpreadsheetText(text, 'AUTO', 'Sheet Sync', { silent });
-          if (ok && silent) {
-            const now = getIstDateParts(new Date());
-            setLastMidnightSyncStr(`${now.dmy} ${now.timeStr.slice(0, 5)} IST`);
-          }
-          return ok;
-        } catch (err) {
-          if (!silent) showToast(`Sync failed (${err.message || 'CORS blocked'}). Use Paste Rows or Upload File instead.`);
-          return false;
-        } finally {
-          if (!silent) setIsSyncing(false);
-        }
-      }, [sheetUrl, handleApplySpreadsheetText, showToast]);
-
       useEffect(() => {
         if (!autoSync || !isAdminUnlocked || !sheetUrl.trim()) return;
         const timer = setInterval(() => { handleSyncSheet({ silent: true }); }, 5 * 60 * 1000);
         return () => clearInterval(timer);
       }, [autoSync, isAdminUnlocked, sheetUrl, handleSyncSheet]);
 
-      // Always-on silent daily rollover & refresh at 12:00 AM IST (also catches up if reopened on a new day)
       useEffect(() => {
         if (!midnightAutoSync) return;
         const runMidnightRollover = (nowOverride, forceRollover = false) => {
@@ -2506,6 +2999,7 @@
         };
         document.addEventListener('visibilitychange', onVisibility);
         window.addEventListener('focus', onVisibility);
+
         return () => {
           onDateRolloverRef.current = null;
           if (timeoutId) clearTimeout(timeoutId);
@@ -2514,558 +3008,124 @@
         };
       }, [midnightAutoSync, lastMidnightSyncStr, sheetUrl, handleSyncSheet]);
 
-      /* -----------------------------------------------------------------------
-         ACTION HANDLERS
-      ----------------------------------------------------------------------- */
-
-      const handleOpenUnlock = () => {
-        if (isAdminUnlocked) {
-          setAppView('ADMIN');
-          return;
-        }
-        setUnlockAdminId(adminAgents[0] ? getAgentKey(adminAgents[0]) : '');
-        setUnlockPassInput('');
-        setUnlockError('');
-        setShowUnlockPass(false);
-        setShowUnlockModal(true);
-      };
-
-      const handleUnlockSubmit = (e) => {
-        e.preventDefault();
-        if (unlockPassInput.trim() === adminPasscode) {
-          const picked = adminAgents.find((a) => getAgentKey(a) === unlockAdminId) || adminAgents[0];
-          setIsAdminUnlocked(true);
-          setActiveAdminName(picked ? picked.empName : 'Admin');
+      // Close open modals / menus on Escape key
+      useEffect(() => {
+        const onKeyDown = (e) => {
+          if (e.key !== 'Escape') return;
+          setMoreMenuOpen(false);
           setShowUnlockModal(false);
-          setUnlockPassInput('');
-          setUnlockError('');
-          setAppView('ADMIN');
-          showToast(`Welcome, ${picked ? picked.empName : 'Admin'}!`);
-        } else {
-          setUnlockError('Incorrect passcode. Please try again.');
-        }
-      };
-
-      const handleLockAdmin = () => {
-        setIsAdminUnlocked(false);
-        setActiveAdminName('');
-        setMoreMenuOpen(false);
-        setAppView('HOME');
-        setHomeDropdownValue('');
-        showToast('Returned to View-Only mode.');
-      };
-
-      const handleCellChange = (agentKey, iso, newCode) => {
-        pushUndo(`Edit ${formatIsoToDmy(iso)}`);
-        setCells((prev) => {
-          const next = { ...prev, [agentKey]: { ...(prev[agentKey] || {}) } };
-          if (!newCode) delete next[agentKey][iso];
-          else next[agentKey][iso] = newCode;
-          return next;
-        });
-      };
-
-      const openAddDataModal = (opts = {}) => {
-        const fromIso = opts.fromIso || istNow.iso;
-        const toIso = opts.toIso || fromIso;
-        setAddDataMode(opts.mode || 'manual');
-        setBulkFromIso(fromIso);
-        setBulkToIso(toIso);
-        setBulkDaysFilter('all');
-        setBulkSelectedKeys(rosterAgents.map((a) => getAgentKey(a)));
-        setBulkShiftCode('M');
-        setBulkOnlyEmpty(Boolean(opts.onlyEmpty));
-        setShowAddDataModal(true);
-      };
-
-      const bulkPreviewInfo = useMemo(() => {
-        const isos = getDatesInRange(bulkFromIso, bulkToIso).filter((iso) => {
-          const dow = parseIsoUtc(iso).getUTCDay();
-          if (bulkDaysFilter === 'weekdays') return dow >= 1 && dow <= 5;
-          if (bulkDaysFilter === 'weekend') return dow === 0 || dow === 6;
-          return true;
-        });
-        let count = 0;
-        bulkSelectedKeys.forEach((key) => {
-          isos.forEach((iso) => {
-            if (!bulkOnlyEmpty || !(cells[key] && cells[key][iso])) count++;
-          });
-        });
-        return { isos, count };
-      }, [bulkFromIso, bulkToIso, bulkDaysFilter, bulkSelectedKeys, bulkOnlyEmpty, cells]);
-
-      const handleApplyBulkFill = () => {
-        if (bulkPreviewInfo.isos.length === 0 || bulkSelectedKeys.length === 0) {
-          showToast('Pick at least one agent and a valid date range.');
-          return;
-        }
-        pushUndo('Bulk Add Shifts');
-        setCells((prev) => {
-          const next = JSON.parse(JSON.stringify(prev));
-          bulkSelectedKeys.forEach((key) => {
-            if (!next[key]) next[key] = {};
-            bulkPreviewInfo.isos.forEach((iso) => {
-              if (bulkOnlyEmpty && next[key][iso]) return;
-              if (bulkShiftCode === 'CLEAR') delete next[key][iso];
-              else next[key][iso] = bulkShiftCode;
-            });
-          });
-          return next;
-        });
-        if (bulkPreviewInfo.isos[0]) setSelectedMonthIso(bulkPreviewInfo.isos[0].slice(0, 7));
-        showToast(`Updated ${bulkPreviewInfo.count} shift cell(s).`);
-        setShowAddDataModal(false);
-      };
-
-      const handleAutoFillBlankWeek = (weekStartIso) => {
-        const wkIsos = Array.from({ length: 7 }, (_, d) => addDaysIso(weekStartIso, d));
-        const draft = buildRosterDraftVariant({
-          id: 'quick-fill',
-          label: 'Quick Fill',
-          strategyName: 'Balanced Rotation',
-          description: '',
-          rosterAgents,
-          startIso: wkIsos[0],
-          endIso: wkIsos[6],
-          scopeKey: '1',
-          scopeLabel: '1 Week',
-          minCheckers: planMinCheckers,
-          minHc: planMinHc,
-          hcSplitMode: planSplitMode,
-          hcSplitRules: planHcSplitRules,
-          variantIdx: 0,
-          seed: 0
-        });
-        if (!draft) return;
-        pushUndo('Auto-Fill Blank Week');
-        let added = 0;
-        setCells((prev) => {
-          const next = JSON.parse(JSON.stringify(prev));
-          rosterAgents.forEach((ag) => {
-            const key = getAgentKey(ag);
-            if (!next[key]) next[key] = {};
-            wkIsos.forEach((iso) => {
-              if (!next[key][iso] && draft.cells[key] && draft.cells[key][iso]) {
-                next[key][iso] = draft.cells[key][iso];
-                added++;
-              }
-            });
-          });
-          return next;
-        });
-        showToast(`Auto-filled ${added} blank shift cell(s) for ${formatIsoToDmy(wkIsos[0])} – ${formatIsoToDmy(wkIsos[6])}.`);
-      };
-
-      // Draft generation helpers
-      const resolvedPlanRange = useMemo(() => {
-        if (planScope === 'MONTH') {
-          const mDates = getMonthDates(planMonthIso);
-          return {
-            startIso: mDates[0].iso,
-            endIso: mDates[mDates.length - 1].iso,
-            label: `Whole Month (${formatMonthTitle(planMonthIso)})`
-          };
-        }
-        const wks = Number(planScope) || 2;
-        const start = getMondayIso(planStartIso);
-        const end = addDaysIso(start, wks * 7 - 1);
-        return { startIso: start, endIso: end, label: `${wks} Week${wks === 1 ? '' : 's'} (${formatIsoToDmy(start)} – ${formatIsoToDmy(end)})` };
-      }, [planScope, planStartIso, planMonthIso]);
-
-      const handleGenerateAllDrafts = () => {
-        if (rosterAgents.length === 0) {
-          showToast('Add at least one in-roster agent first.');
-          return;
-        }
-        const drafts = DRAFT_VARIANTS.map((v) =>
-          buildRosterDraftVariant({
-            id: `draft-${v.idx + 1}-${Date.now()}`,
-            label: v.label,
-            strategyName: v.strategyName,
-            description: v.description,
-            rosterAgents,
-            startIso: resolvedPlanRange.startIso,
-            endIso: resolvedPlanRange.endIso,
-            scopeKey: planScope,
-            scopeLabel: resolvedPlanRange.label,
-            minCheckers: planMinCheckers,
-            minHc: planMinHc,
-            hcSplitMode: planSplitMode,
-            hcSplitRules: planHcSplitRules,
-            variantIdx: v.idx,
-            seed: 0
-          })
-        ).filter(Boolean);
-        setSavedDrafts(drafts);
-        if (drafts[0]) setSelectedDraftId(drafts[0].id);
-        showToast(`Created 4 selectable drafts for ${resolvedPlanRange.label}.`);
-      };
-
-      const handleShuffleDraft = (draft) => {
-        const meta = DRAFT_VARIANTS[draft.variantIdx] || DRAFT_VARIANTS[0];
-        const nextSeed = (draft.seed || 0) + 1;
-        const updated = buildRosterDraftVariant({
-          id: draft.id,
-          label: meta.label,
-          strategyName: meta.strategyName,
-          description: meta.description,
-          rosterAgents,
-          startIso: draft.startIso,
-          endIso: draft.endIso,
-          scopeKey: draft.scopeKey,
-          scopeLabel: draft.scopeLabel,
-          minCheckers: planMinCheckers,
-          minHc: planMinHc,
-          hcSplitMode: planSplitMode,
-          hcSplitRules: planHcSplitRules,
-          variantIdx: draft.variantIdx,
-          seed: nextSeed
-        });
-        if (!updated) return;
-        setSavedDrafts((prev) => prev.map((d) => (d.id === draft.id ? updated : d)));
-        showToast(`Shuffled ${draft.label}.`);
-      };
-
-      const handleApplyDraft = (draft) => {
-        if (!draft) return;
-        pushUndo(`Apply ${draft.label}`);
-        setCells((prev) => {
-          const next = JSON.parse(JSON.stringify(prev));
-          Object.entries(draft.cells || {}).forEach(([key, isoMap]) => {
-            if (!next[key]) next[key] = {};
-            Object.entries(isoMap).forEach(([iso, code]) => { next[key][iso] = code; });
-          });
-          return next;
-        });
-        setAppliedDraftId(draft.id);
-        setSelectedMonthIso(draft.startIso.slice(0, 7));
-        const analytics = computeDraftAnalytics(draft, agents, planMinHc);
-        showToast(`Applied ${draft.label} (${draft.strategyName}) · Min HC ${analytics.minDayHc}.`);
-      };
-
-      const handleRebalanceMakerCheckerOnly = () => {
-        const isos = getDatesInRange(resolvedPlanRange.startIso, resolvedPlanRange.endIso);
-        if (!isos.length) return;
-        pushUndo('Rebalance M/C Only');
-        let changed = 0;
-        const checkerCounts = {};
-        rosterAgents.forEach((a) => { checkerCounts[getAgentKey(a)] = 0; });
-        setCells((prev) => {
-          const next = JSON.parse(JSON.stringify(prev));
-          isos.forEach((iso) => {
-            const mcKeys = rosterAgents
-              .map((a) => getAgentKey(a))
-              .filter((k) => {
-                const c = next[k] && next[k][iso];
-                return c === 'M' || c === 'C';
-              });
-            if (mcKeys.length === 0) return;
-            const split = resolveMakerCheckerSplit(mcKeys.length, planSplitMode, planHcSplitRules, planMinCheckers);
-            const sorted = mcKeys.slice().sort((a, b) => (checkerCounts[a] || 0) - (checkerCounts[b] || 0));
-            const checkerSet = new Set(sorted.slice(0, split.checkers));
-            mcKeys.forEach((k) => {
-              const target = checkerSet.has(k) ? 'C' : 'M';
-              if (next[k][iso] !== target) {
-                next[k][iso] = target;
-                changed++;
-              }
-              if (target === 'C') checkerCounts[k] = (checkerCounts[k] || 0) + 1;
-            });
-          });
-          return next;
-        });
-        showToast(`Rebalanced ${changed} M/C cell(s) using active rule (Week Offs & leaves untouched).`);
-      };
-
-      // Team Member CRUD
-      const handleAddMember = (e) => {
-        e.preventDefault();
-        const empName = newMemberName.trim();
-        const empId = newMemberId.trim().toUpperCase() || `RZP${Math.floor(1000 + Math.random() * 8999)}`;
-        if (!empName) { showToast('Enter the member name.'); return; }
-        if (agents.some((a) => String(a.empId || '').toUpperCase() === empId)) {
-          showToast(`Emp ID ${empId} already exists.`);
-          return;
-        }
-        setAgents((prev) => [...prev, { empId, empName, role: newMemberRole, inRoster: newMemberInRoster }]);
-        setNewMemberId('');
-        setNewMemberName('');
-        setNewMemberRole('ViewOnly');
-        setNewMemberInRoster(true);
-        showToast(`Added ${empName} (${empId}).`);
-      };
-
-      const handleToggleRole = (key) => {
-        setAgents((prev) => prev.map((a) => getAgentKey(a) === key ? { ...a, role: normalizeRole(a.role) === 'Admin' ? 'ViewOnly' : 'Admin' } : a));
-      };
-
-      const handleToggleInRoster = (key) => {
-        setAgents((prev) => prev.map((a) => getAgentKey(a) === key ? { ...a, inRoster: a.inRoster === false ? true : false } : a));
-      };
-
-      const handleDeleteMember = (key) => {
-        const target = agents.find((a) => getAgentKey(a) === key);
-        if (!target) return;
-        setAgents((prev) => prev.filter((a) => getAgentKey(a) !== key));
-        setConfirmDeleteKey('');
-        showToast(`Removed ${target.empName}.`);
-      };
-
-      // Requests
-      const openRequestModal = (type = 'SL', presetAgent = null) => {
-        const ag = presetAgent || selectedAgent || rosterAgents[0];
-        setReqType(type);
-        setReqAgentKey(ag ? getAgentKey(ag) : '');
-        setReqSwapKey(rosterAgents.find((a) => getAgentKey(a) !== getAgentKey(ag)) ? getAgentKey(rosterAgents.find((a) => getAgentKey(a) !== getAgentKey(ag))) : '');
-        setReqFromIso(istNow.iso);
-        setReqToIso(istNow.iso);
-        setReqReason('');
-        setShowRequestModal(true);
-      };
-
-      const handleSubmitRequest = (e) => {
-        e.preventDefault();
-        const ag = agents.find((a) => getAgentKey(a) === reqAgentKey);
-        if (!ag) { showToast('Please choose an agent.'); return; }
-        const swapAg = reqType.includes('SWAP') ? agents.find((a) => getAgentKey(a) === reqSwapKey) : null;
-        const from = reqFromIso || istNow.iso;
-        const to = reqToIso && reqToIso >= from ? reqToIso : from;
-        const newReq = {
-          id: `REQ-${Date.now()}`,
-          type: reqType,
-          agentKey: getAgentKey(ag),
-          agentName: ag.empName,
-          empId: ag.empId,
-          swapWithName: swapAg ? swapAg.empName : '',
-          fromIso: from,
-          toIso: to,
-          reason: reqReason.trim() || `${reqType === 'SL' ? 'Sick Leave' : reqType === 'PL' ? 'Privilege Leave' : 'Swap'} request`,
-          status: 'Pending',
-          createdAt: `${istNow.dmy} ${istNow.timeStr.slice(0, 5)} IST`
+          setShowAddDataModal(false);
+          setShowSheetModal(false);
+          setShowTeamModal(false);
+          setShowPasscodeModal(false);
+          setShowLogoModal(false);
+          setShowRequestModal(false);
+          setModalAgent(null);
         };
-        setRequests((prev) => [newReq, ...prev]);
-        setShowRequestModal(false);
-        showToast(`${reqType === 'SL' ? 'Sick Leave (SL)' : reqType === 'PL' ? 'Privilege Leave (PL)' : 'Swap'} request submitted for ${ag.empName}.`);
-      };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+      }, []);
 
-      const handleApproveRequest = (req) => {
-        const isos = getDatesInRange(req.fromIso, req.toIso);
-        if (req.type === 'SL' || req.type === 'PL' || req.type === 'WO_SWAP') {
-          const stampCode = req.type === 'SL' ? 'SL' : req.type === 'PL' ? 'PL' : 'WO';
-          pushUndo(`Approve ${req.type} for ${req.agentName}`);
-          setCells((prev) => {
-            const next = JSON.parse(JSON.stringify(prev));
-            if (!next[req.agentKey]) next[req.agentKey] = {};
-            isos.forEach((iso) => {
-              next[req.agentKey][iso] = stampCode;
-            });
-            return next;
-          });
-        }
-        setRequests((prev) => prev.map((r) => r.id === req.id ? { ...r, status: 'Approved' } : r));
-        showToast(`Approved ${req.type === 'SL' ? 'SL' : req.type === 'PL' ? 'PL' : 'Swap'} for ${req.agentName}.`);
-      };
-
-      const handleRejectRequest = (reqId) => {
-        setRequests((prev) => prev.map((r) => r.id === reqId ? { ...r, status: 'Rejected' } : r));
-        showToast('Request marked Rejected.');
-      };
-
-      // Export & File Upload
-      const handleExportCsv = () => {
-        const headers = ['Emp ID', 'Agent Name', ...selectedMonthDates.map((d) => d.dmy)];
-        const lines = [headers.join(',')];
-        rosterAgents.forEach((ag) => {
-          const k = getAgentKey(ag);
-          const vals = selectedMonthDates.map((d) => (cells[k] && cells[k][d.iso]) || '');
-          lines.push([ag.empId, `"${ag.empName}"`, ...vals].join(','));
-        });
-        const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `VCIP_Roster_${selectedMonthIso}.csv`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        showToast(`Downloaded VCIP_Roster_${selectedMonthIso}.csv`);
-      };
-
-      const handleCopyMonthTemplate = () => {
-        const headers = ['Emp ID', 'Agent Name', ...selectedMonthDates.map((d) => d.dmy)];
-        const lines = [headers.join('\t')];
-        rosterAgents.forEach((ag) => {
-          const k = getAgentKey(ag);
-          const vals = selectedMonthDates.map((d) => (cells[k] && cells[k][d.iso]) || '');
-          lines.push([ag.empId, ag.empName, ...vals].join('\t'));
-        });
-        if (copyTextSafe(lines.join('\n'))) showToast(`Copied ${selectedMonthLabel} TSV template.`);
-      };
-
-      const handleFileUpload = (e) => {
-        const file = e.target.files && e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          handleApplySpreadsheetText(String(reader.result || ''), 'AUTO', file.name);
-        };
-        reader.readAsText(file);
-        e.target.value = '';
-      };
-
-      // Live Paste Previews
-      const addModalPastePreview = useMemo(() => {
-        if (!pasteText.trim()) return null;
-        return parseSpreadsheetText(pasteText, agents, pasteDateOrder, selectedYear);
-      }, [pasteText, agents, pasteDateOrder, selectedYear]);
-
-      const sheetModalPastePreview = useMemo(() => {
-        if (!sheetPasteText.trim()) return null;
-        return parseSpreadsheetText(sheetPasteText, agents, sheetPasteOrder, selectedYear);
-      }, [sheetPasteText, agents, sheetPasteOrder, selectedYear]);
-
-      // Selected draft analytics
-      const selectedDraft = useMemo(
-        () => savedDrafts.find((d) => d.id === selectedDraftId) || savedDrafts[0] || null,
-        [savedDrafts, selectedDraftId]
-      );
-      const selectedDraftAnalytics = useMemo(
-        () => (selectedDraft ? computeDraftAnalytics(selectedDraft, agents, planMinHc) : null),
-        [selectedDraft, agents, planMinHc]
-      );
-
-      // Filtered requests
-      const filteredRequests = useMemo(() => {
-        return requests.filter((r) => {
-          if (reqFilter === 'all') return true;
-          if (reqFilter === 'Pending' || reqFilter === 'Approved' || reqFilter === 'Rejected') return r.status === reqFilter;
-          if (reqFilter === 'Swap') return r.type.includes('SWAP');
-          return r.type === reqFilter;
-        });
-      }, [requests, reqFilter]);
-
-      const pendingReqCount = useMemo(() => requests.filter((r) => r.status === 'Pending').length, [requests]);
-
-      const handleSelectAgent = (agent) => {
-        if (!agent) return;
-        setSelectedAgentKey(getAgentKey(agent));
-        setAgentSubTab('schedule');
-        setAgentScheduleFilter('all');
-        setAppView('AGENT');
-      };
-
-      const adminTabs = [
-        { id: 'Today',    label: 'Today',        color: 'bg-indigo-600 text-white border-indigo-600 shadow-indigo-500/25', short: 'Today' },
-        { id: 'Roster',   label: 'Roster',       color: 'bg-emerald-600 text-white border-emerald-600 shadow-emerald-500/25', short: 'Roster' },
-        { id: 'Stats',    label: 'Team Stats',   color: 'bg-violet-600 text-white border-violet-600 shadow-violet-500/25', short: 'Stats' },
-        { id: 'Daily',    label: 'Daily Counts', color: 'bg-sky-600 text-white border-sky-600 shadow-sky-500/25', short: 'Daily' },
-        { id: 'Plan',     label: 'Auto-Plan',    color: 'bg-amber-500 text-white border-amber-500 shadow-amber-500/25', short: 'Plan' },
-        { id: 'Requests', label: 'Requests',     color: 'bg-rose-600 text-white border-rose-600 shadow-rose-500/25', short: 'Req', badge: pendingReqCount }
-      ];
-
-      const cardCls = isDark
-        ? 'glass-dark border-slate-700/80 text-slate-100'
-        : 'glass-light border-slate-200/90 text-slate-900 shadow-sm';
-      const mutedCls = isDark ? 'text-slate-400' : 'text-slate-500';
-      const btnSecondary = isDark
-        ? 'bg-slate-800 border-slate-700 text-slate-100 hover:bg-slate-700'
-        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm';
-      const inputCls = isDark
-        ? 'bg-slate-900 border-slate-700 text-slate-100 placeholder-slate-500'
-        : 'bg-white border-slate-300 text-slate-800 placeholder-slate-400';
-
-      /* =======================================================================
+      /* =====================================================================
          RENDER
-      ======================================================================= */
+      ===================================================================== */
+
+      const dirFilteredAgents = useMemo(() => {
+        const q = dirSearch.trim().toLowerCase();
+        return agents.filter((a) => !q || a.empName.toLowerCase().includes(q) || String(a.empId || '').toLowerCase().includes(q));
+      }, [agents, dirSearch]);
 
       return (
         <div className="min-h-screen flex flex-col">
-          {/* Rainbow accent ribbon */}
+          {/* Thin Rainbow Accent Bar */}
           <div className="h-1.5 w-full rainbow-bar shrink-0" />
 
-          {/* Clean single sticky top header */}
-          <header className={`sticky top-0 z-40 border-b ${isDark ? 'glass-dark border-slate-800' : 'glass-light border-slate-200/90'}`}>
-            <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          {/* Clean Single Header Bar */}
+          <header className={`sticky top-0 z-30 border-b ${isDark ? 'glass-dark border-slate-800' : 'glass-light border-slate-200/80 shadow-sm'}`}>
+            <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => { setAppView('HOME'); setHomeDropdownValue(''); }}
-                className="flex items-center gap-2.5 text-left hover:opacity-90 transition"
+                onClick={() => { setMoreMenuOpen(false); setAppView('HOME'); }}
+                className="flex items-center gap-2.5 text-left min-w-0 hover:opacity-90 transition"
               >
-                {brandLogo.imageUrl ? (
+                {brandLogo && brandLogo.imageUrl ? (
                   <img
                     src={brandLogo.imageUrl}
-                    alt="VCIP Logo"
+                    alt="VCIP"
                     onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                    className="w-9 h-9 rounded-xl object-cover shadow-sm"
+                    className="w-9 h-9 rounded-xl object-cover shadow-sm shrink-0"
                   />
                 ) : (
                   <div
-                    className="w-9 h-9 rounded-xl text-white font-extrabold flex items-center justify-center shadow-sm text-base shrink-0"
-                    style={{ backgroundColor: brandLogo.bgColor || '#4f46e5' }}
+                    className="w-9 h-9 rounded-xl text-white font-extrabold text-sm flex items-center justify-center shadow-sm shrink-0"
+                    style={{ backgroundColor: (brandLogo && brandLogo.bgColor) || '#4f46e5' }}
                   >
-                    {brandLogo.text || 'V'}
+                    {(brandLogo && brandLogo.text) || 'V'}
                   </div>
                 )}
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="font-extrabold text-sm sm:text-base tracking-tight">VCIP Roster</span>
-                    <span className={`hidden sm:inline-flex text-[11px] font-semibold px-2 py-0.5 rounded-full ${isDark ? 'bg-slate-800 text-slate-300' : 'bg-indigo-50 text-indigo-700'}`}>
-                      {rosterAgents.length} Roster · {agents.length} Total
-                    </span>
-                  </div>
-                  <div className={`text-[11px] font-medium flex items-center gap-1.5 ${mutedCls}`}>
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>{istNow.timeStr}</span>
-                    <span>·</span>
-                    <span>{istNow.dateLabel}</span>
-                    {isAdminUnlocked && (
-                      <span className="hidden md:inline-flex px-1.5 py-0.2 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-semibold">
-                        Admin: {activeAdminName}
+                    <span className="font-extrabold text-sm sm:text-base truncate">VCIP Roster</span>
+                    {isAdminUnlocked && activeAdmin && (
+                      <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                        Admin · {activeAdmin.empName.split(' ')[0]}
                       </span>
                     )}
+                  </div>
+                  <div className={`text-[11px] font-medium flex items-center gap-1.5 ${mutedCls}`}>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+                    <span>{istNow.timeStr}</span>
+                    <span className="hidden sm:inline">· {istNow.dateLabel}</span>
                   </div>
                 </div>
               </button>
 
-              <div className="flex items-center gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => { setAppView('HOME'); setHomeDropdownValue(''); }}
-                  className={`px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${appView === 'HOME' ? 'bg-indigo-600 text-white border-indigo-600' : btnSecondary}`}
+                  onClick={() => { setMoreMenuOpen(false); setAppView('HOME'); }}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-bold transition ${appView === 'HOME' ? 'bg-indigo-600 text-white border-indigo-600' : btnSecondary}`}
                 >
                   Home
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAppView('DIRECTORY')}
-                  className={`px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-semibold transition ${appView === 'DIRECTORY' ? 'bg-violet-600 text-white border-violet-600' : btnSecondary}`}
+                  onClick={() => { setMoreMenuOpen(false); setAppView('DIRECTORY'); }}
+                  className={`hidden sm:inline-flex px-3 py-1.5 rounded-xl border text-xs font-bold transition ${appView === 'DIRECTORY' ? 'bg-violet-600 text-white border-violet-600' : btnSecondary}`}
                 >
                   Team
                 </button>
                 <button
                   type="button"
                   onClick={() => setLargeText((v) => !v)}
-                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition ${largeText ? 'bg-indigo-600 text-white border-indigo-600' : btnSecondary}`}
-                  title="Toggle Larger Accessible Text"
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${largeText ? 'bg-indigo-600 text-white border-indigo-600' : btnSecondary}`}
+                  title="Toggle Larger Text"
                   aria-label="Toggle Larger Text"
                 >
-                  {largeText ? 'A-' : 'A+'}
+                  A+
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsDark((v) => !v)}
-                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition ${btnSecondary}`}
-                  title="Toggle Light / Dark Theme"
-                  aria-label="Toggle Theme"
+                  className={`p-1.5 sm:px-2.5 rounded-xl border text-xs font-bold transition ${btnSecondary}`}
+                  title="Toggle Light / Dark Mode"
+                  aria-label="Toggle Light or Dark Mode"
                 >
-                  {isDark ? '☀️' : '🌙'}
+                  {isDark ? (
+                    <svg className="w-4 h-4 text-amber-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                    </svg>
+                  ) : (
+                    <svg className="w-4 h-4 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
+                    </svg>
+                  )}
                 </button>
                 {isAdminUnlocked ? (
                   <button
                     type="button"
-                    onClick={handleLockAdmin}
-                    className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs font-semibold transition"
+                    onClick={handleLock}
+                    className={`px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-bold transition ${btnSecondary}`}
                   >
                     Lock
                   </button>
@@ -3073,7 +3133,7 @@
                   <button
                     type="button"
                     onClick={handleOpenUnlock}
-                    className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-semibold shadow-sm transition"
+                    className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:opacity-95 text-white text-xs font-bold shadow-sm transition"
                   >
                     Admin
                   </button>
@@ -3082,135 +3142,120 @@
             </div>
           </header>
 
-          {/* Main Content Area */}
-          <main className={`flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 ${appView === 'ADMIN' ? 'pb-24 md:pb-8' : 'pb-8'}`}>
-
+          {/* Main Fluid Workspace */}
+          <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-24 md:pb-8">
             {/* ===============================================================
-                VIEW 1: HOME (Friendly & Colorful One-Tap Entry)
+                VIEW 1: HOME (Friendly One-Tap Entry)
             =============================================================== */}
             {appView === 'HOME' && (
-              <div className="space-y-6 animate-in-soft">
-                <section className={`rounded-3xl border p-5 sm:p-8 ${cardCls}`}>
-                  <div className="max-w-3xl mx-auto text-center space-y-4">
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-gradient-to-r from-emerald-500/15 via-indigo-500/15 to-amber-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-700/50">
-                      <span>{istNow.dmy}</span>
-                      <span>·</span>
-                      <span>{istNow.weekday}</span>
+              <div className="space-y-5 animate-in-soft">
+                <section className={`rounded-3xl border p-6 sm:p-8 text-center space-y-5 ${cardCls}`}>
+                  <div className="space-y-2 max-w-2xl mx-auto">
+                    <span className="inline-flex px-3 py-1 rounded-full text-xs font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
+                      {istNow.dateLabel} · Live Team Roster
                     </span>
                     <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
-                      Hey team, <span className="bg-gradient-to-r from-indigo-600 via-violet-600 to-emerald-600 bg-clip-text text-transparent">find your roster!</span>
+                      Hey team, find your roster!
                     </h1>
                     <p className={`text-sm sm:text-base ${mutedCls}`}>
-                      Pick your name below to see your schedule, 12 monthly pages, exact dates, or request a leave or swap.
+                      Pick your name below to see your schedule, Week Table, Maker / Checker totals, Sick Leave & Privilege Leave dates.
                     </p>
+                  </div>
 
-                    {/* Today Live Summary Pills */}
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      <span className={`px-3 py-1.5 rounded-full border text-xs font-bold ${isDark ? 'bg-indigo-950/50 border-indigo-800 text-indigo-200' : 'bg-indigo-50 border-indigo-200 text-indigo-800'}`}>
-                        Working: {liveTodayCounts.hc}
-                      </span>
-                      <span className={`px-3 py-1.5 rounded-full border text-xs font-bold ${isDark ? 'bg-emerald-950/50 border-emerald-800 text-emerald-200' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
-                        Makers: {liveTodayCounts.maker}
-                      </span>
-                      <span className={`px-3 py-1.5 rounded-full border text-xs font-bold ${isDark ? 'bg-amber-950/50 border-amber-800 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
-                        Checkers: {liveTodayCounts.checker}
-                      </span>
-                      <span className={`px-3 py-1.5 rounded-full border text-xs font-bold ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-300 text-slate-700'}`}>
-                        Week Off: {liveTodayCounts.wo}
-                      </span>
-                      <span className={`px-3 py-1.5 rounded-full border text-xs font-bold ${isDark ? 'bg-red-950/50 border-red-800 text-red-200' : 'bg-red-50 border-red-300 text-red-700'}`}>
-                        SL: {liveTodayCounts.sl}
-                      </span>
-                      <span className={`px-3 py-1.5 rounded-full border text-xs font-bold ${isDark ? 'bg-yellow-950/50 border-yellow-700 text-yellow-200' : 'bg-yellow-100 border-yellow-400 text-yellow-950'}`}>
-                        PL: {liveTodayCounts.pl}
-                      </span>
-                    </div>
+                  {/* Primary Name Dropdown (starts blank on "Name") */}
+                  <div className="max-w-md mx-auto flex flex-col sm:flex-row gap-2.5">
+                    <select
+                      value={homeDropdownValue}
+                      onChange={(e) => {
+                        const key = e.target.value;
+                        setHomeDropdownValue(key);
+                        const found = agents.find((a) => getAgentKey(a) === key);
+                        if (found) handleSelectAgent(found);
+                      }}
+                      aria-label="Select your name"
+                      className={`flex-1 px-4 py-3 rounded-2xl border-2 text-sm sm:text-base font-bold cursor-pointer focus:border-indigo-500 transition ${inputCls}`}
+                    >
+                      <option value="">Name</option>
+                      {agents.map((ag) => (
+                        <option key={getAgentKey(ag)} value={getAgentKey(ag)}>
+                          {ag.empName} ({ag.empId}){ag.inRoster === false ? ' · Off Roster' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => { setDirSubView('activity'); setAppView('DIRECTORY'); }}
+                      className="px-5 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 text-white text-sm font-bold shadow-md transition whitespace-nowrap"
+                    >
+                      All Agents Activity
+                    </button>
+                  </div>
 
-                    {/* Big Accessible Name Dropdown */}
-                    <div className="max-w-md mx-auto pt-2">
-                      <label htmlFor="home-name-select" className="sr-only">Select your name</label>
-                      <select
-                        id="home-name-select"
-                        value={homeDropdownValue}
-                        onChange={(e) => {
-                          const k = e.target.value;
-                          setHomeDropdownValue(k);
-                          const ag = rosterAgents.find((a) => getAgentKey(a) === k);
-                          if (ag) handleSelectAgent(ag);
-                        }}
-                        className={`w-full px-4 py-3.5 rounded-2xl border-2 text-base font-semibold shadow-sm transition cursor-pointer ${
-                          isDark
-                            ? 'bg-slate-900 border-indigo-500/60 text-white hover:border-indigo-400'
-                            : 'bg-white border-indigo-300 text-slate-800 hover:border-indigo-500'
-                        }`}
-                      >
-                        <option value="">Name</option>
-                        {rosterAgents.map((ag) => (
-                          <option key={getAgentKey(ag)} value={getAgentKey(ag)}>
-                            {ag.empName} ({ag.empId})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {/* Quick Jump Buttons */}
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => { setDirSubView('activity'); setAppView('DIRECTORY'); }}
-                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-xs sm:text-sm font-semibold shadow-sm hover:opacity-95 transition"
-                      >
-                        All Agents Activity
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setDirSubView('cards'); setAppView('DIRECTORY'); }}
-                        className={`px-4 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition ${btnSecondary}`}
-                      >
-                        Team Directory
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleOpenUnlock}
-                        className={`px-4 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition ${btnSecondary}`}
-                      >
-                        {isAdminUnlocked ? 'Open Admin Dashboard' : 'Admin Login'}
-                      </button>
-                    </div>
+                  {/* Live Today Summary Pills */}
+                  <div className="flex flex-wrap justify-center gap-2 pt-1">
+                    {[
+                      { label: 'Working',  val: todayCounts.hc,      cls: isDark ? 'bg-indigo-950/50 border-indigo-800 text-indigo-300' : 'bg-indigo-50 border-indigo-200 text-indigo-700' },
+                      { label: 'Makers',   val: todayCounts.maker,   cls: isDark ? 'bg-emerald-950/50 border-emerald-800 text-emerald-300' : 'bg-emerald-50 border-emerald-200 text-emerald-700' },
+                      { label: 'Checkers', val: todayCounts.checker, cls: isDark ? 'bg-amber-950/50 border-amber-800 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-700' },
+                      { label: 'Week Off', val: todayCounts.wo,      cls: isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-300 text-slate-700' },
+                      { label: 'SL',       val: todayCounts.sl,      cls: isDark ? 'bg-red-950/50 border-red-800 text-red-300' : 'bg-red-50 border-red-300 text-red-700' },
+                      { label: 'PL',       val: todayCounts.pl,      cls: isDark ? 'bg-yellow-950/40 border-yellow-700 text-yellow-200' : 'bg-yellow-100 border-yellow-400 text-yellow-950' }
+                    ].map((p) => (
+                      <div key={p.label} className={`px-3.5 py-1.5 rounded-full border text-xs font-bold inline-flex items-center gap-1.5 ${p.cls}`}>
+                        <span>{p.label}:</span>
+                        <span className="font-extrabold">{p.val}</span>
+                      </div>
+                    ))}
                   </div>
                 </section>
 
-                {/* One-Tap Team Name Chips */}
-                <section className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                    <h2 className="text-sm font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                      Quick Access · Today ({istNow.dmy})
-                    </h2>
-                    <ShiftCodeGuide isDark={isDark} />
+                {/* One-Tap Quick Access Team Chips */}
+                <section className={`rounded-3xl border p-5 space-y-4 ${cardCls}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-extrabold">One-Tap Team Access</h2>
+                      <p className={`text-xs ${mutedCls}`}>Tap any teammate to jump straight to their schedule and exact dates.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setDirSubView('cards'); setAppView('DIRECTORY'); }}
+                      className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                    >
+                      Open Team Directory →
+                    </button>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                    {rosterAgents.map((ag) => {
-                      const key = getAgentKey(ag);
-                      const todayCode = (cells[key] && cells[key][istNow.iso]) || '';
-                      const meta = SHIFT_META[todayCode];
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {agents.map((ag) => {
+                      const k = getAgentKey(ag);
+                      const todayCode = (cells[k] && cells[k][istNow.iso]) || '';
                       return (
                         <button
-                          key={key}
+                          key={k}
                           type="button"
                           onClick={() => handleSelectAgent(ag)}
-                          className={`rounded-2xl border p-3.5 text-left transition hover:-translate-y-0.5 hover:shadow-md flex items-center gap-3 ${
-                            meta ? (isDark ? meta.cardDark : meta.cardLight) : cardCls
+                          className={`rounded-2xl border p-3 flex items-center gap-3 text-left transition hover:scale-[1.01] hover:border-indigo-400 ${
+                            isDark ? 'bg-slate-900/60 border-slate-700 hover:bg-slate-800/80' : 'bg-white/95 border-slate-200 hover:bg-indigo-50/50 shadow-sm'
                           }`}
                         >
                           <MemberAvatar name={ag.empName} seed={ag.empId} size="md" />
                           <div className="min-w-0 flex-1">
                             <div className="font-bold text-sm truncate">{ag.empName}</div>
-                            <div className={`text-[11px] mb-1.5 ${mutedCls}`}>{ag.empId}</div>
-                            <ShiftBadge code={todayCode} isDark={isDark} full={true} />
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              {ag.inRoster === false ? (
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${isDark ? 'bg-amber-950/40 border-amber-700 text-amber-200' : 'bg-amber-50 border-amber-300 text-amber-800'}`}>
+                                  Off Roster
+                                </span>
+                              ) : (
+                                <ShiftBadge code={todayCode} isDark={isDark} full={true} />
+                              )}
+                            </div>
                           </div>
                         </button>
                       );
                     })}
+                  </div>
+                  <div className="pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
+                    <ShiftCodeGuide isDark={isDark} />
                   </div>
                 </section>
               </div>
@@ -3224,27 +3269,28 @@
                 <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${cardCls}`}>
                   <div>
                     <h1 className="text-xl font-extrabold">Team Directory</h1>
-                    <p className={`text-xs ${mutedCls}`}>
-                      {rosterAgents.length} Roster Agents · {selectedMonthLabel}
-                    </p>
+                    <p className={`text-xs ${mutedCls}`}>{rosterAgents.length} Roster Agents · {offRosterAdmins.length} Off-Roster Admin{offRosterAdmins.length === 1 ? '' : 's'}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <div className={`inline-flex rounded-xl p-1 border ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
                       <button
                         type="button"
                         onClick={() => setDirSubView('cards')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${dirSubView === 'cards' ? 'bg-violet-600 text-white' : mutedCls}`}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${dirSubView === 'cards' ? 'bg-violet-600 text-white shadow-sm' : mutedCls}`}
                       >
                         Team Cards
                       </button>
                       <button
                         type="button"
                         onClick={() => setDirSubView('activity')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${dirSubView === 'activity' ? 'bg-emerald-600 text-white' : mutedCls}`}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${dirSubView === 'activity' ? 'bg-emerald-600 text-white shadow-sm' : mutedCls}`}
                       >
                         All Agents Activity
                       </button>
                     </div>
+                    <button type="button" onClick={() => setAppView('HOME')} className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${btnSecondary}`}>
+                      ← Home
+                    </button>
                   </div>
                 </div>
 
@@ -3263,61 +3309,53 @@
                       type="text"
                       value={dirSearch}
                       onChange={(e) => setDirSearch(e.target.value)}
-                      placeholder="Search by name or Emp ID..."
-                      className={`w-full max-w-md px-4 py-2.5 rounded-2xl border text-sm ${inputCls}`}
+                      placeholder="Search teammate by name or Emp ID..."
+                      className={`w-full px-4 py-2.5 rounded-2xl border text-sm ${inputCls}`}
                     />
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {rosterAgents
-                        .filter((a) => {
-                          const q = dirSearch.trim().toLowerCase();
-                          return !q || a.empName.toLowerCase().includes(q) || String(a.empId || '').toLowerCase().includes(q);
-                        })
-                        .map((ag) => {
-                          const key = getAgentKey(ag);
-                          const todayCode = (cells[key] && cells[key][istNow.iso]) || '';
-                          const st = calcAgentStatsForDates(cells, key, selectedMonthIsos);
-                          return (
-                            <button
-                              key={key}
-                              type="button"
-                              onClick={() => handleSelectAgent(ag)}
-                              className={`rounded-2xl border p-4 text-left space-y-3 transition hover:-translate-y-0.5 hover:shadow-md ${cardCls}`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-3 min-w-0">
-                                  <MemberAvatar name={ag.empName} seed={ag.empId} size="md" />
-                                  <div className="min-w-0">
-                                    <div className="font-bold text-sm truncate">{ag.empName}</div>
-                                    <div className={`text-xs ${mutedCls}`}>{ag.empId}</div>
-                                  </div>
-                                </div>
-                                <ShiftBadge code={todayCode} isDark={isDark} full={true} />
-                              </div>
-                              <div className="grid grid-cols-5 gap-1.5 text-center">
-                                <div className={`rounded-xl py-1.5 px-1 border ${isDark ? 'bg-emerald-950/40 border-emerald-800/70 text-emerald-300' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
-                                  <div className="text-[10px] font-semibold">Maker</div>
-                                  <div className="text-sm font-extrabold">{st.maker}</div>
-                                </div>
-                                <div className={`rounded-xl py-1.5 px-1 border ${isDark ? 'bg-amber-950/40 border-amber-800/70 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
-                                  <div className="text-[10px] font-semibold">Chk</div>
-                                  <div className="text-sm font-extrabold">{st.checker}</div>
-                                </div>
-                                <div className={`rounded-xl py-1.5 px-1 border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-200 text-slate-700'}`}>
-                                  <div className="text-[10px] font-semibold">WO</div>
-                                  <div className="text-sm font-extrabold">{st.wo}</div>
-                                </div>
-                                <div className={`rounded-xl py-1.5 px-1 border ${isDark ? 'bg-red-950/45 border-red-800/80 text-red-300' : 'bg-red-50 border-red-300 text-red-700'}`}>
-                                  <div className="text-[10px] font-semibold">SL</div>
-                                  <div className="text-sm font-extrabold">{st.sl}</div>
-                                </div>
-                                <div className={`rounded-xl py-1.5 px-1 border ${isDark ? 'bg-yellow-950/40 border-yellow-700/80 text-yellow-200' : 'bg-yellow-100 border-yellow-300 text-yellow-950'}`}>
-                                  <div className="text-[10px] font-semibold">PL</div>
-                                  <div className="text-sm font-extrabold">{st.pl}</div>
+                      {dirFilteredAgents.map((ag) => {
+                        const k = getAgentKey(ag);
+                        const st = calcAgentStatsForDates(cells, k, selectedMonthIsos);
+                        const todayCode = (cells[k] && cells[k][istNow.iso]) || '';
+                        return (
+                          <button
+                            key={k}
+                            type="button"
+                            onClick={() => handleSelectAgent(ag)}
+                            className={`rounded-2xl border p-4 text-left space-y-3 transition hover:border-indigo-400 hover:shadow-md ${cardCls}`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <MemberAvatar name={ag.empName} seed={ag.empId} size="md" />
+                                <div className="min-w-0">
+                                  <div className="font-extrabold text-sm truncate">{ag.empName}</div>
+                                  <div className={`text-[11px] ${mutedCls}`}>{ag.empId} · {ag.inRoster === false ? 'Off Roster' : 'In Roster'}</div>
                                 </div>
                               </div>
-                            </button>
-                          );
-                        })}
+                              {ag.inRoster !== false && <ShiftBadge code={todayCode} isDark={isDark} />}
+                            </div>
+                            {ag.inRoster !== false && (
+                              <div className="grid grid-cols-5 gap-1.5 text-center text-[11px]">
+                                <div className={`rounded-lg py-1 border font-bold ${isDark ? 'bg-emerald-950/40 border-emerald-800 text-emerald-300' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`}>
+                                  <div className="text-[9px] opacity-80">Maker</div>{st.maker}
+                                </div>
+                                <div className={`rounded-lg py-1 border font-bold ${isDark ? 'bg-amber-950/40 border-amber-800 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-700'}`}>
+                                  <div className="text-[9px] opacity-80">Chk</div>{st.checker}
+                                </div>
+                                <div className={`rounded-lg py-1 border font-bold ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-300 text-slate-700'}`}>
+                                  <div className="text-[9px] opacity-80">WO</div>{st.wo}
+                                </div>
+                                <div className={`rounded-lg py-1 border font-bold ${isDark ? 'bg-red-950/45 border-red-800 text-red-300' : 'bg-red-50 border-red-300 text-red-700'}`}>
+                                  <div className="text-[9px] opacity-80">SL</div>{st.sl}
+                                </div>
+                                <div className={`rounded-lg py-1 border font-bold ${isDark ? 'bg-yellow-950/40 border-yellow-700 text-yellow-200' : 'bg-yellow-100 border-yellow-400 text-yellow-950'}`}>
+                                  <div className="text-[9px] opacity-80">PL</div>{st.pl}
+                                </div>
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 ) : (
@@ -3337,60 +3375,37 @@
             )}
 
             {/* ===============================================================
-                VIEW 3: PERSONAL AGENT VIEW (12 Monthly Pages & Full Labels)
+                VIEW 3: AGENT PERSONAL VIEW (12 Monthly Pages + 10 Metrics)
             =============================================================== */}
             {appView === 'AGENT' && selectedAgent && (() => {
-              const agKey = getAgentKey(selectedAgent);
-              const monthStats = calcAgentStatsForDates(cells, agKey, selectedMonthIsos);
-              const yearStats = calcAgentStatsForDates(cells, agKey, selectedYearAllIsos);
-              const agentMetricCards = [
-                { label: 'HC',               val: monthStats.hc,      yr: yearStats.hc,      cls: isDark ? 'bg-indigo-950/45 border-indigo-800 text-indigo-300' : 'bg-indigo-50 border-indigo-200 text-indigo-800' },
-                { label: 'Maker',            val: monthStats.maker,   yr: yearStats.maker,   cls: isDark ? 'bg-emerald-950/45 border-emerald-800 text-emerald-300' : 'bg-emerald-50 border-emerald-200 text-emerald-800' },
-                { label: 'Checker',          val: monthStats.checker, yr: yearStats.checker, cls: isDark ? 'bg-amber-950/45 border-amber-800 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-800' },
-                { label: 'Training (TR)',    val: monthStats.tr,      yr: yearStats.tr,      cls: isDark ? 'bg-sky-950/45 border-sky-800 text-sky-300' : 'bg-sky-50 border-sky-200 text-sky-800' },
-                { label: 'Week Off (WO)',    val: monthStats.wo,      yr: yearStats.wo,      cls: isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-300 text-slate-800' },
-                { label: 'Sick Leave (SL)',  val: monthStats.sl,      yr: yearStats.sl,      cls: isDark ? 'bg-red-950/50 border-red-800 text-red-300' : 'bg-red-50 border-red-300 text-red-700' },
-                { label: 'Privilege (PL)',   val: monthStats.pl,      yr: yearStats.pl,      cls: isDark ? 'bg-yellow-950/40 border-yellow-700 text-yellow-200' : 'bg-yellow-100 border-yellow-400 text-yellow-950' },
-                { label: 'Half Day (HD)',    val: monthStats.hd,      yr: yearStats.hd,      cls: isDark ? 'bg-orange-950/45 border-orange-800 text-orange-300' : 'bg-orange-50 border-orange-200 text-orange-800' },
-                { label: 'Mand Hol (MH)',    val: monthStats.mh,      yr: yearStats.mh,      cls: isDark ? 'bg-purple-950/45 border-purple-800 text-purple-300' : 'bg-purple-50 border-purple-200 text-purple-800' },
-                { label: 'Opt Hol (OH)',     val: monthStats.oh,      yr: yearStats.oh,      cls: isDark ? 'bg-fuchsia-950/45 border-fuchsia-800 text-fuchsia-300' : 'bg-fuchsia-50 border-fuchsia-200 text-fuchsia-800' }
+              const metricCards = [
+                { label: 'HC',        val: monthStats.hc,      yr: yearStats.hc,      box: isDark ? 'bg-indigo-950/45 border-indigo-800 text-indigo-300'   : 'bg-indigo-50 border-indigo-200 text-indigo-700' },
+                { label: 'Maker',     val: monthStats.maker,   yr: yearStats.maker,   box: isDark ? 'bg-emerald-950/45 border-emerald-800 text-emerald-300': 'bg-emerald-50 border-emerald-200 text-emerald-700' },
+                { label: 'Checker',   val: monthStats.checker, yr: yearStats.checker, box: isDark ? 'bg-amber-950/45 border-amber-800 text-amber-300'      : 'bg-amber-50 border-amber-200 text-amber-700' },
+                { label: 'Training',  val: monthStats.tr,      yr: yearStats.tr,      box: isDark ? 'bg-sky-950/45 border-sky-800 text-sky-300'            : 'bg-sky-50 border-sky-200 text-sky-700' },
+                { label: 'WO',        val: monthStats.wo,      yr: yearStats.wo,      box: isDark ? 'bg-slate-800 border-slate-700 text-slate-200'         : 'bg-slate-100 border-slate-300 text-slate-800' },
+                { label: 'SL (Red)',  val: monthStats.sl,      yr: yearStats.sl,      box: isDark ? 'bg-red-950/50 border-red-800 text-red-300'            : 'bg-red-50 border-red-300 text-red-700' },
+                { label: 'PL (Yel)',  val: monthStats.pl,      yr: yearStats.pl,      box: isDark ? 'bg-yellow-950/40 border-yellow-700 text-yellow-200'   : 'bg-yellow-100 border-yellow-400 text-yellow-950' },
+                { label: 'HD',        val: monthStats.hd,      yr: yearStats.hd,      box: isDark ? 'bg-orange-950/45 border-orange-800 text-orange-300'   : 'bg-orange-50 border-orange-200 text-orange-700' },
+                { label: 'MH',        val: monthStats.mh,      yr: yearStats.mh,      box: isDark ? 'bg-purple-950/45 border-purple-800 text-purple-300'   : 'bg-purple-50 border-purple-200 text-purple-700' },
+                { label: 'OH',        val: monthStats.oh,      yr: yearStats.oh,      box: isDark ? 'bg-fuchsia-950/45 border-fuchsia-800 text-fuchsia-300': 'bg-fuchsia-50 border-fuchsia-200 text-fuchsia-700' }
               ];
-
-              const schedCounts = { all: 0, maker: 0, checker: 0, wo: 0, sl: 0, pl: 0, tr: 0 };
-              selectedMonthDates.forEach((d) => {
-                const c = (cells[agKey] && cells[agKey][d.iso]) || '';
-                schedCounts.all++;
-                if (c === 'M' || c === 'P') schedCounts.maker++;
-                else if (c === 'C') schedCounts.checker++;
-                else if (c === 'WO') schedCounts.wo++;
-                else if (c === 'SL') schedCounts.sl++;
-                else if (c === 'PL') schedCounts.pl++;
-                else if (c === 'TR') schedCounts.tr++;
-              });
-
-              const filteredDays = selectedMonthDates.filter((d) => {
-                if (agentScheduleFilter === 'all') return true;
-                const c = (cells[agKey] && cells[agKey][d.iso]) || '';
-                if (agentScheduleFilter === 'maker') return c === 'M' || c === 'P';
-                if (agentScheduleFilter === 'checker') return c === 'C';
-                if (agentScheduleFilter === 'wo') return c === 'WO';
-                if (agentScheduleFilter === 'sl') return c === 'SL';
-                if (agentScheduleFilter === 'pl') return c === 'PL';
-                if (agentScheduleFilter === 'tr') return c === 'TR';
-                return true;
-              });
 
               return (
                 <div className="space-y-4 animate-in-soft">
-                  {/* Agent Header */}
-                  <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${cardCls}`}>
+                  {/* Personal Header Card */}
+                  <div className={`rounded-3xl border p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 ${cardCls}`}>
                     <div className="flex items-center gap-3">
                       <MemberAvatar name={selectedAgent.empName} seed={selectedAgent.empId} size="lg" />
                       <div>
-                        <h1 className="text-xl font-extrabold">{selectedAgent.empName}</h1>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h1 className="text-xl font-extrabold">{selectedAgent.empName}</h1>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${normalizeRole(selectedAgent.role) === 'Admin' ? 'bg-indigo-600 text-white' : (isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-200 text-slate-700')}`}>
+                            {normalizeRole(selectedAgent.role)}
+                          </span>
+                        </div>
                         <p className={`text-xs ${mutedCls}`}>
-                          {selectedAgent.empId} · Today:{' '}
-                          <ShiftBadge code={(cells[agKey] && cells[agKey][istNow.iso]) || ''} isDark={isDark} full={true} />
+                          {selectedAgent.empId} · {selectedAgent.inRoster === false ? 'Off-Roster Admin' : selectedMonthLabel}
                         </p>
                       </div>
                     </div>
@@ -3398,28 +3413,28 @@
                       <button
                         type="button"
                         onClick={() => openRequestModal('SL', selectedAgent)}
-                        className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm transition"
+                        className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:opacity-95 text-white text-xs font-bold shadow-sm transition"
                       >
-                        + SL Request
+                        + Request Leave / Swap
                       </button>
                       <button
                         type="button"
-                        onClick={() => openRequestModal('PL', selectedAgent)}
-                        className="px-3.5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-yellow-950 text-xs font-bold shadow-sm transition"
+                        onClick={() => setAppView('DIRECTORY')}
+                        className={`px-3 py-2 rounded-xl border text-xs font-bold ${btnSecondary}`}
                       >
-                        + PL / Swap Request
+                        All Team
                       </button>
                       <button
                         type="button"
-                        onClick={() => { setAppView('HOME'); setHomeDropdownValue(''); }}
-                        className={`px-3 py-2 rounded-xl border text-xs font-semibold ${btnSecondary}`}
+                        onClick={() => setAppView('HOME')}
+                        className={`px-3 py-2 rounded-xl border text-xs font-bold ${btnSecondary}`}
                       >
-                        Switch Name
+                        ← Home
                       </button>
                     </div>
                   </div>
 
-                  {/* 12 Monthly Pages */}
+                  {/* 12 Monthly Pages Selector */}
                   <MonthlyPagesBar
                     selectedYear={selectedYear}
                     activeMonthNum={activeMonthNum}
@@ -3430,41 +3445,93 @@
                     isDark={isDark}
                   />
 
-                  {/* 10 Color-Coded Individual Metric Cards */}
+                  {/* 10 Individual Metric Cards (Month + Year Total) */}
                   <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2">
-                    {agentMetricCards.map((m) => (
-                      <div key={m.label} className={`rounded-2xl border p-2.5 text-center ${m.cls}`}>
-                        <div className="text-[10px] font-bold leading-tight">{m.label}</div>
-                        <div className="text-xl font-extrabold mt-0.5">{m.val}</div>
-                        <div className="text-[10px] opacity-75 font-semibold">Yr: {m.yr}</div>
+                    {metricCards.map((c) => (
+                      <div key={c.label} className={`rounded-2xl border p-2.5 text-center ${c.box}`}>
+                        <div className="text-[10px] font-bold opacity-85 truncate">{c.label}</div>
+                        <div className="text-xl font-extrabold mt-0.5">{c.val}</div>
+                        <div className="text-[10px] font-semibold opacity-75">Yr: {c.yr}</div>
                       </div>
                     ))}
                   </div>
 
-                  {/* Sub-tab pills */}
+                  {/* Agent Sub-Tabs */}
                   <div className="flex flex-wrap gap-1.5">
                     {[
-                      { id: 'schedule', label: 'Daily Schedule',       cls: 'bg-emerald-600 text-white border-emerald-600' },
-                      { id: 'year',     label: '12-Month Summary',     cls: 'bg-indigo-600 text-white border-indigo-600' },
-                      { id: 'dates',    label: 'Exact Dates',          cls: 'bg-violet-600 text-white border-violet-600' },
-                      { id: 'activity', label: 'All Agents Activity',  cls: 'bg-sky-600 text-white border-sky-600' }
-                    ].map((t) => (
+                      { id: 'schedule', label: 'Daily Schedule',      act: 'bg-emerald-600 text-white border-emerald-600' },
+                      { id: 'year',     label: '12-Month Summary',    act: 'bg-indigo-600 text-white border-indigo-600' },
+                      { id: 'dates',    label: 'Exact Dates',         act: 'bg-violet-600 text-white border-violet-600' },
+                      { id: 'activity', label: 'All Agents Activity', act: 'bg-amber-500 text-white border-amber-500' }
+                    ].map((st) => (
                       <button
-                        key={t.id}
+                        key={st.id}
                         type="button"
-                        onClick={() => setAgentSubTab(t.id)}
-                        className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition ${agentSubTab === t.id ? t.cls : btnSecondary}`}
+                        onClick={() => setAgentSubTab(st.id)}
+                        className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition ${agentSubTab === st.id ? st.act : btnSecondary}`}
                       >
-                        {t.label}
+                        {st.label}
                       </button>
                     ))}
                   </div>
 
-                  {/* Sub-tab 1: Daily Schedule (Full Labels + Red SL + Yellow PL) */}
-                  {agentSubTab === 'schedule' && (
-                    <div className={`rounded-2xl border p-4 space-y-4 ${cardCls}`}>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h2 className="text-base font-bold">{selectedMonthLabel} — Daily Schedule</h2>
+                  {/* Sub-tab 1: Daily Schedule (Week 1, Week 2... Table + Grid Cards Toggle) */}
+                  {agentSubTab === 'schedule' && (() => {
+                    const weekdayRows = [
+                      { dow: 1, label: 'Mon' },
+                      { dow: 2, label: 'Tue' },
+                      { dow: 3, label: 'Wed' },
+                      { dow: 4, label: 'Thu' },
+                      { dow: 5, label: 'Fri' },
+                      { dow: 6, label: 'Sat' },
+                      { dow: 0, label: 'Sun' }
+                    ];
+                    const weekHeaderStyles = [
+                      isDark ? 'bg-emerald-950/55 text-emerald-200 border-t-emerald-500' : 'bg-emerald-50/90 text-emerald-900 border-t-emerald-500',
+                      isDark ? 'bg-indigo-950/55 text-indigo-200 border-t-indigo-500'   : 'bg-indigo-50/90 text-indigo-900 border-t-indigo-500',
+                      isDark ? 'bg-amber-950/55 text-amber-200 border-t-amber-500'      : 'bg-amber-50/90 text-amber-900 border-t-amber-500',
+                      isDark ? 'bg-violet-950/55 text-violet-200 border-t-violet-500'   : 'bg-violet-50/90 text-violet-900 border-t-violet-500',
+                      isDark ? 'bg-sky-950/55 text-sky-200 border-t-sky-500'            : 'bg-sky-50/90 text-sky-900 border-t-sky-500',
+                      isDark ? 'bg-rose-950/55 text-rose-200 border-t-rose-500'         : 'bg-rose-50/90 text-rose-900 border-t-rose-500'
+                    ];
+                    const matchesScheduleFilter = (code) =>
+                      agentScheduleFilter === 'all' ||
+                      (agentScheduleFilter === 'maker' && (code === 'M' || code === 'P')) ||
+                      (agentScheduleFilter === 'checker' && code === 'C') ||
+                      (agentScheduleFilter === 'wo' && code === 'WO') ||
+                      (agentScheduleFilter === 'sl' && code === 'SL') ||
+                      (agentScheduleFilter === 'pl' && code === 'PL') ||
+                      (agentScheduleFilter === 'tr' && code === 'TR');
+
+                    return (
+                      <div className={`rounded-2xl border p-4 space-y-4 ${cardCls}`}>
+                        {/* Header + View Switch */}
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <h2 className="text-base font-bold">{selectedMonthLabel} — Daily Schedule</h2>
+                            <p className={`text-xs ${mutedCls}`}>
+                              Column-wise weekly table (Week 1, Week 2…) with Maker, Checker, SL, PL & Week Off counts.
+                            </p>
+                          </div>
+                          <div className={`inline-flex rounded-xl p-1 border ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+                            <button
+                              type="button"
+                              onClick={() => setAgentScheduleView('table')}
+                              className={`px-3 py-1 rounded-lg text-xs font-bold transition ${agentScheduleView === 'table' ? 'bg-emerald-600 text-white shadow-sm' : mutedCls}`}
+                            >
+                              Week Table
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAgentScheduleView('grid')}
+                              className={`px-3 py-1 rounded-lg text-xs font-bold transition ${agentScheduleView === 'grid' ? 'bg-indigo-600 text-white shadow-sm' : mutedCls}`}
+                            >
+                              Grid Cards
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Filter Pills */}
                         <div className="flex flex-wrap gap-1.5">
                           {[
                             { id: 'all',     label: `All Days (${schedCounts.all})`,         act: 'bg-indigo-600 text-white border-indigo-600' },
@@ -3485,45 +3552,221 @@
                             </button>
                           ))}
                         </div>
-                      </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
-                        {filteredDays.map((d) => {
-                          const code = (cells[agKey] && cells[agKey][d.iso]) || '';
-                          const meta = SHIFT_META[code];
-                          const isToday = d.iso === istNow.iso;
-                          return (
-                            <div
-                              key={d.iso}
-                              className={`rounded-2xl border p-3 flex items-center justify-between gap-2 transition ${
-                                meta
-                                  ? (isDark ? meta.cardDark : meta.cardLight)
-                                  : (isDark ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200')
-                              } ${isToday ? 'ring-2 ring-indigo-500' : ''}`}
-                            >
-                              <div>
-                                <div className="flex items-center gap-1.5">
-                                  <span className={`text-xs font-bold ${d.isWeekend ? 'text-rose-600 dark:text-rose-400' : ''}`}>
-                                    {d.dayShort}
-                                  </span>
-                                  {isToday && (
-                                    <span className="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9px] font-bold">TODAY</span>
-                                  )}
-                                </div>
-                                <div className="text-sm font-bold">{d.dmy}</div>
-                              </div>
-                              <ShiftBadge code={code} isDark={isDark} full={true} size="lg" />
+                        {agentScheduleView === 'table' ? (
+                          <div className="space-y-3">
+                            {/* Week 1, Week 2, Week 3... Columns Table */}
+                            <div className={`overflow-x-auto rounded-2xl border ${isDark ? 'border-slate-700/80' : 'border-slate-200'}`}>
+                              <table className="w-full text-xs border-collapse" style={{ minWidth: `${Math.max(selectedMonthWeeks.length, 4) * 175}px` }}>
+                                <thead>
+                                  <tr>
+                                    {selectedMonthWeeks.map((wk, wIdx) => (
+                                      <th
+                                        key={wk.label}
+                                        className={`p-3 text-left border-t-4 border-b border-r last:border-r-0 align-top ${
+                                          isDark ? 'border-b-slate-700 border-r-slate-700/70' : 'border-b-slate-200 border-r-slate-200'
+                                        } ${weekHeaderStyles[wIdx % weekHeaderStyles.length]}`}
+                                      >
+                                        <div className="text-sm font-extrabold">{wk.label}</div>
+                                        <div className="text-[11px] font-semibold opacity-80">{wk.rangeCompact}</div>
+                                      </th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {weekdayRows.map((wd) => (
+                                    <tr
+                                      key={wd.dow}
+                                      className={`border-b ${isDark ? 'border-slate-800' : 'border-slate-100'}`}
+                                    >
+                                      {selectedMonthWeeks.map((wk) => {
+                                        const d = wk.dates.find((x) => x.dow === wd.dow);
+                                        if (!d) {
+                                          return (
+                                            <td
+                                              key={`${wk.label}-${wd.dow}`}
+                                              className={`p-2 border-r last:border-r-0 align-middle text-center ${
+                                                isDark ? 'bg-slate-900/35 border-slate-800 text-slate-600' : 'bg-slate-50/70 border-slate-100 text-slate-300'
+                                              }`}
+                                            >
+                                              —
+                                            </td>
+                                          );
+                                        }
+                                        const code = (cells[agKey] && cells[agKey][d.iso]) || '';
+                                        const meta = SHIFT_META[code];
+                                        const isToday = d.iso === istNow.iso;
+                                        const isMatch = matchesScheduleFilter(code);
+                                        return (
+                                          <td
+                                            key={d.iso}
+                                            className={`p-2 border-r last:border-r-0 align-top ${
+                                              isDark ? 'border-slate-800' : 'border-slate-100'
+                                            } ${d.isWeekend ? (isDark ? 'bg-slate-900/40' : 'bg-amber-50/25') : ''}`}
+                                          >
+                                            <div
+                                              className={`rounded-xl border p-2 space-y-1.5 transition ${
+                                                meta
+                                                  ? (isDark ? meta.cardDark : meta.cardLight)
+                                                  : (isDark ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200')
+                                              } ${isToday ? 'ring-2 ring-indigo-500 shadow-sm' : ''} ${
+                                                !isMatch ? 'opacity-25 grayscale' : ''
+                                              }`}
+                                            >
+                                              <div className="flex items-center justify-between gap-1">
+                                                <span className={`text-[11px] font-bold ${d.isWeekend ? 'text-rose-600 dark:text-rose-400' : mutedCls}`}>
+                                                  {d.dayShort}
+                                                </span>
+                                                <div className="flex items-center gap-1">
+                                                  {isToday && (
+                                                    <span className="px-1.5 py-0.2 rounded bg-indigo-600 text-white text-[9px] font-bold">TODAY</span>
+                                                  )}
+                                                  <span className="text-[11px] font-bold">{d.dmy}</span>
+                                                </div>
+                                              </div>
+                                              <div className="flex">
+                                                <ShiftBadge code={code} isDark={isDark} full={true} />
+                                              </div>
+                                            </div>
+                                          </td>
+                                        );
+                                      })}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                                <tfoot>
+                                  <tr className={`border-t-2 ${isDark ? 'bg-slate-800/70 border-slate-600' : 'bg-slate-50 border-slate-300'}`}>
+                                    {selectedMonthWeeks.map((wk) => {
+                                      const ws = calcAgentStatsForDates(cells, agKey, wk.dates.map((d) => d.iso));
+                                      return (
+                                        <td
+                                          key={`tot-${wk.label}`}
+                                          className={`p-2.5 border-r last:border-r-0 align-top ${
+                                            isDark ? 'border-slate-700' : 'border-slate-200'
+                                          }`}
+                                        >
+                                          <div className="text-[10px] font-extrabold uppercase tracking-wider mb-1.5 opacity-75">
+                                            {wk.label} Totals
+                                          </div>
+                                          <div className="space-y-1 text-[11px] font-bold">
+                                            <div className={`flex items-center justify-between px-2 py-0.5 rounded-md border ${isDark ? 'bg-emerald-950/45 border-emerald-800 text-emerald-300' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
+                                              <span>Maker</span>
+                                              <span>{ws.maker}</span>
+                                            </div>
+                                            <div className={`flex items-center justify-between px-2 py-0.5 rounded-md border ${isDark ? 'bg-amber-950/45 border-amber-800 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+                                              <span>Checker</span>
+                                              <span>{ws.checker}</span>
+                                            </div>
+                                            <div className={`flex items-center justify-between px-2 py-0.5 rounded-md border ${
+                                              ws.sl > 0
+                                                ? (isDark ? 'bg-red-900/70 border-red-600 text-red-100' : 'bg-red-100 border-red-400 text-red-800')
+                                                : (isDark ? 'bg-red-950/25 border-red-900/60 text-red-300/70' : 'bg-red-50/70 border-red-200 text-red-600/75')
+                                            }`}>
+                                              <span>SL</span>
+                                              <span>{ws.sl}</span>
+                                            </div>
+                                            <div className={`flex items-center justify-between px-2 py-0.5 rounded-md border ${
+                                              ws.pl > 0
+                                                ? (isDark ? 'bg-yellow-500/35 border-yellow-400 text-yellow-100' : 'bg-yellow-200 border-yellow-500 text-yellow-950')
+                                                : (isDark ? 'bg-yellow-950/25 border-yellow-800/60 text-yellow-200/70' : 'bg-yellow-50 border-yellow-300 text-yellow-900/70')
+                                            }`}>
+                                              <span>PL</span>
+                                              <span>{ws.pl}</span>
+                                            </div>
+                                            <div className={`flex items-center justify-between px-2 py-0.5 rounded-md border ${isDark ? 'bg-slate-900/70 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-700'}`}>
+                                              <span>WO</span>
+                                              <span>{ws.wo}</span>
+                                            </div>
+                                            {(ws.tr > 0 || monthStats.tr > 0) && (
+                                              <div className={`flex items-center justify-between px-2 py-0.5 rounded-md border ${isDark ? 'bg-sky-950/45 border-sky-800 text-sky-300' : 'bg-sky-50 border-sky-200 text-sky-800'}`}>
+                                                <span>TR</span>
+                                                <span>{ws.tr}</span>
+                                              </div>
+                                            )}
+                                            <div className={`text-[10px] font-semibold text-right pt-0.5 ${mutedCls}`}>
+                                              M+C: {ws.mcTotal}
+                                            </div>
+                                          </div>
+                                        </td>
+                                      );
+                                    })}
+                                  </tr>
+                                </tfoot>
+                              </table>
                             </div>
-                          );
-                        })}
-                        {filteredDays.length === 0 && (
-                          <div className={`col-span-full py-6 text-center text-sm ${mutedCls}`}>
-                            No matching days for this filter in {selectedMonthLabel}.
+
+                            {/* Month Total Bar */}
+                            <div className={`rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2 ${isDark ? 'bg-slate-900/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+                              <span className="text-xs font-extrabold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
+                                {selectedMonthLabel} Total
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold">
+                                <span className={`px-2.5 py-1 rounded-full border ${isDark ? 'bg-emerald-950/50 border-emerald-800 text-emerald-300' : 'bg-emerald-100 border-emerald-300 text-emerald-800'}`}>
+                                  Maker: {monthStats.maker}
+                                </span>
+                                <span className={`px-2.5 py-1 rounded-full border ${isDark ? 'bg-amber-950/50 border-amber-800 text-amber-300' : 'bg-amber-100 border-amber-300 text-amber-800'}`}>
+                                  Checker: {monthStats.checker}
+                                </span>
+                                <span className={`px-2.5 py-1 rounded-full border ${isDark ? 'bg-indigo-950/50 border-indigo-800 text-indigo-300' : 'bg-indigo-100 border-indigo-300 text-indigo-800'}`}>
+                                  M+C: {monthStats.mcTotal}
+                                </span>
+                                <span className={`px-2.5 py-1 rounded-full border ${isDark ? 'bg-red-900/60 border-red-700 text-red-200' : 'bg-red-100 border-red-300 text-red-800'}`}>
+                                  SL: {monthStats.sl}
+                                </span>
+                                <span className={`px-2.5 py-1 rounded-full border ${isDark ? 'bg-yellow-500/30 border-yellow-500 text-yellow-200' : 'bg-yellow-200 border-yellow-400 text-yellow-950'}`}>
+                                  PL: {monthStats.pl}
+                                </span>
+                                <span className={`px-2.5 py-1 rounded-full border ${isDark ? 'bg-slate-800 border-slate-600 text-slate-200' : 'bg-slate-200/80 border-slate-300 text-slate-800'}`}>
+                                  WO: {monthStats.wo}
+                                </span>
+                                {monthStats.tr > 0 && (
+                                  <span className={`px-2.5 py-1 rounded-full border ${isDark ? 'bg-sky-950/50 border-sky-800 text-sky-300' : 'bg-sky-100 border-sky-300 text-sky-800'}`}>
+                                    TR: {monthStats.tr}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                            {filteredDays.map((d) => {
+                              const code = (cells[agKey] && cells[agKey][d.iso]) || '';
+                              const meta = SHIFT_META[code];
+                              const isToday = d.iso === istNow.iso;
+                              return (
+                                <div
+                                  key={d.iso}
+                                  className={`rounded-2xl border p-3 flex items-center justify-between gap-2 transition ${
+                                    meta
+                                      ? (isDark ? meta.cardDark : meta.cardLight)
+                                      : (isDark ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200')
+                                  } ${isToday ? 'ring-2 ring-indigo-500' : ''}`}
+                                >
+                                  <div>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className={`text-xs font-bold ${d.isWeekend ? 'text-rose-600 dark:text-rose-400' : ''}`}>
+                                        {d.dayShort}
+                                      </span>
+                                      {isToday && (
+                                        <span className="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9px] font-bold">TODAY</span>
+                                      )}
+                                    </div>
+                                    <div className="text-sm font-bold">{d.dmy}</div>
+                                  </div>
+                                  <ShiftBadge code={code} isDark={isDark} full={true} size="lg" />
+                                </div>
+                              );
+                            })}
+                            {filteredDays.length === 0 && (
+                              <div className={`col-span-full py-6 text-center text-sm ${mutedCls}`}>
+                                No matching days for this filter in {selectedMonthLabel}.
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {/* Sub-tab 2: 12-Month Summary Table */}
                   {agentSubTab === 'year' && (
