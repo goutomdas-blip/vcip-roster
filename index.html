@@ -9,7 +9,7 @@
   <!-- Google Fonts: Inter for crisp legibility across desktop and mobile -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet" />
 
   <!-- Tailwind CSS Play CDN with class-based dark mode -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -53,12 +53,52 @@
 
     body.theme-dark {
       background:
-        radial-gradient(at 10% 10%, rgba(16, 185, 129, 0.16) 0px, transparent 48%),
-        radial-gradient(at 90% 8%, rgba(99, 102, 241, 0.22) 0px, transparent 48%),
-        radial-gradient(at 82% 88%, rgba(234, 179, 8, 0.10) 0px, transparent 48%),
-        radial-gradient(at 14% 85%, rgba(244, 63, 94, 0.12) 0px, transparent 46%),
-        #0b1120;
+        radial-gradient(ellipse 80% 45% at 50% 0%, rgba(29, 78, 216, 0.22) 0px, transparent 65%),
+        radial-gradient(circle at 12% 32%, rgba(30, 58, 138, 0.18) 0px, transparent 45%),
+        radial-gradient(circle at 88% 18%, rgba(37, 99, 235, 0.15) 0px, transparent 45%),
+        #05070d;
       color: #f1f5f9;
+    }
+
+    .font-editorial {
+      font-family: 'Newsreader', Georgia, 'Times New Roman', serif;
+    }
+
+    .roster-hero-dark {
+      background:
+        radial-gradient(ellipse 75% 110% at 50% 0%, rgba(30, 64, 175, 0.26) 0px, transparent 70%),
+        linear-gradient(180deg, rgba(14, 21, 37, 0.96) 0%, rgba(9, 13, 24, 0.96) 100%);
+      box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(147, 197, 253, 0.12);
+    }
+
+    .roster-hero-light {
+      background:
+        radial-gradient(ellipse 75% 110% at 50% 0%, rgba(99, 102, 241, 0.13) 0px, transparent 70%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(241, 245, 249, 0.96) 100%);
+      box-shadow: 0 14px 32px -22px rgba(15, 23, 42, 0.22);
+    }
+
+    .roster-board-dark {
+      background: linear-gradient(180deg, rgba(16, 20, 29, 0.97) 0%, rgba(11, 14, 21, 0.98) 100%);
+      box-shadow: 0 24px 48px -28px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .roster-board-light {
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: 0 16px 36px -24px rgba(15, 23, 42, 0.18);
+    }
+
+    /* Hide native select arrow so roster shifts render as crisp flat pastel pills while staying 1-click editable */
+    .roster-pill-select {
+      -webkit-appearance: none;
+      -moz-appearance: none;
+      appearance: none;
+      text-align: center;
+      text-align-last: center;
+      background-image: none;
+    }
+    .roster-pill-select::-ms-expand {
+      display: none;
     }
 
     .rainbow-bar {
@@ -192,16 +232,16 @@
     const SHIFT_CODES = ['P', 'M', 'C', 'TR', 'WO', 'PL', 'SL', 'HD', 'OH', 'MH'];
 
     const SHIFT_META = {
-      M:  { code: 'M',  label: 'Maker',              shortLabel: 'Maker',   light: 'bg-emerald-100 text-emerald-800 border-emerald-300', dark: 'bg-emerald-900/50 text-emerald-200 border-emerald-700/70', cardLight: 'bg-emerald-50/80 border-emerald-200', cardDark: 'bg-emerald-950/35 border-emerald-800/60', dot: 'bg-emerald-500' },
-      P:  { code: 'P',  label: 'Maker',              shortLabel: 'Maker',   light: 'bg-emerald-100 text-emerald-800 border-emerald-300', dark: 'bg-emerald-900/50 text-emerald-200 border-emerald-700/70', cardLight: 'bg-emerald-50/80 border-emerald-200', cardDark: 'bg-emerald-950/35 border-emerald-800/60', dot: 'bg-emerald-500' },
-      C:  { code: 'C',  label: 'Checker',            shortLabel: 'Checker', light: 'bg-amber-100 text-amber-800 border-amber-300',       dark: 'bg-amber-900/50 text-amber-200 border-amber-700/70',       cardLight: 'bg-amber-50/80 border-amber-200',     cardDark: 'bg-amber-950/35 border-amber-800/60',     dot: 'bg-amber-500' },
-      TR: { code: 'TR', label: 'Training',           shortLabel: 'Train',   light: 'bg-sky-100 text-sky-800 border-sky-300',             dark: 'bg-sky-900/50 text-sky-200 border-sky-700/70',             cardLight: 'bg-sky-50/80 border-sky-200',         cardDark: 'bg-sky-950/35 border-sky-800/60',         dot: 'bg-sky-500' },
-      WO: { code: 'WO', label: 'Week Off',           shortLabel: 'Week Off',light: 'bg-slate-200/80 text-slate-700 border-slate-300',    dark: 'bg-slate-800 text-slate-200 border-slate-600',             cardLight: 'bg-slate-100/80 border-slate-300',    cardDark: 'bg-slate-800/60 border-slate-700',        dot: 'bg-slate-500' },
-      SL: { code: 'SL', label: 'Sick Leave',         shortLabel: 'SL',      light: 'bg-red-100 text-red-800 border-red-300',             dark: 'bg-red-900/60 text-red-200 border-red-700/80',             cardLight: 'bg-red-50/90 border-red-300',         cardDark: 'bg-red-950/40 border-red-800/70',         dot: 'bg-red-600' },
-      PL: { code: 'PL', label: 'Privilege Leave',    shortLabel: 'PL',      light: 'bg-yellow-200 text-yellow-950 border-yellow-400',    dark: 'bg-yellow-500/30 text-yellow-200 border-yellow-500/60',    cardLight: 'bg-yellow-50/95 border-yellow-300',   cardDark: 'bg-yellow-950/35 border-yellow-700/70',   dot: 'bg-yellow-400' },
-      HD: { code: 'HD', label: 'Half Day',           shortLabel: 'Half Day',light: 'bg-orange-100 text-orange-800 border-orange-300',    dark: 'bg-orange-900/50 text-orange-200 border-orange-700/70',    cardLight: 'bg-orange-50/80 border-orange-200',   cardDark: 'bg-orange-950/35 border-orange-800/60',   dot: 'bg-orange-500' },
-      OH: { code: 'OH', label: 'Optional Holiday',   shortLabel: 'Opt Hol', light: 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-300', dark: 'bg-fuchsia-900/50 text-fuchsia-200 border-fuchsia-700/70', cardLight: 'bg-fuchsia-50/80 border-fuchsia-200', cardDark: 'bg-fuchsia-950/35 border-fuchsia-800/60', dot: 'bg-fuchsia-500' },
-      MH: { code: 'MH', label: 'Mandatory Holiday',  shortLabel: 'Mand Hol',light: 'bg-purple-100 text-purple-800 border-purple-300',    dark: 'bg-purple-900/50 text-purple-200 border-purple-700/70',    cardLight: 'bg-purple-50/80 border-purple-200',   cardDark: 'bg-purple-950/35 border-purple-800/60',   dot: 'bg-purple-500' }
+      M:  { code: 'M',  label: 'Maker',              shortLabel: 'Maker',   light: 'bg-emerald-100 text-emerald-800 border-emerald-300', dark: 'bg-emerald-900/50 text-emerald-200 border-emerald-700/70', pillLight: 'bg-emerald-100 text-emerald-900 border-emerald-200', pillDark: 'bg-[#d1fae5] text-[#065f46] border-emerald-200/80', cardLight: 'bg-emerald-50/80 border-emerald-200', cardDark: 'bg-emerald-950/35 border-emerald-800/60', dot: 'bg-emerald-500' },
+      P:  { code: 'P',  label: 'Maker',              shortLabel: 'Maker',   light: 'bg-emerald-100 text-emerald-800 border-emerald-300', dark: 'bg-emerald-900/50 text-emerald-200 border-emerald-700/70', pillLight: 'bg-emerald-100 text-emerald-900 border-emerald-200', pillDark: 'bg-[#d1fae5] text-[#065f46] border-emerald-200/80', cardLight: 'bg-emerald-50/80 border-emerald-200', cardDark: 'bg-emerald-950/35 border-emerald-800/60', dot: 'bg-emerald-500' },
+      C:  { code: 'C',  label: 'Checker',            shortLabel: 'Checker', light: 'bg-amber-100 text-amber-800 border-amber-300',       dark: 'bg-amber-900/50 text-amber-200 border-amber-700/70',       pillLight: 'bg-amber-200 text-amber-950 border-amber-300',       pillDark: 'bg-[#fde68a] text-[#78350f] border-amber-200/80',   cardLight: 'bg-amber-50/80 border-amber-200',     cardDark: 'bg-amber-950/35 border-amber-800/60',     dot: 'bg-amber-500' },
+      TR: { code: 'TR', label: 'Training',           shortLabel: 'Train',   light: 'bg-sky-100 text-sky-800 border-sky-300',             dark: 'bg-sky-900/50 text-sky-200 border-sky-700/70',             pillLight: 'bg-sky-100 text-sky-900 border-sky-200',             pillDark: 'bg-[#bae6fd] text-[#0c4a6e] border-sky-200/80',     cardLight: 'bg-sky-50/80 border-sky-200',         cardDark: 'bg-sky-950/35 border-sky-800/60',         dot: 'bg-sky-500' },
+      WO: { code: 'WO', label: 'Week Off',           shortLabel: 'WO',      light: 'bg-slate-200/80 text-slate-700 border-slate-300',    dark: 'bg-slate-800 text-slate-200 border-slate-600',             pillLight: 'bg-slate-200 text-slate-800 border-slate-300',       pillDark: 'bg-[#e2e8f0] text-[#1e293b] border-slate-300/80',   cardLight: 'bg-slate-100/80 border-slate-300',    cardDark: 'bg-slate-800/60 border-slate-700',        dot: 'bg-slate-500' },
+      SL: { code: 'SL', label: 'Sick Leave',         shortLabel: 'SL',      light: 'bg-red-100 text-red-800 border-red-300',             dark: 'bg-red-900/60 text-red-200 border-red-700/80',             pillLight: 'bg-red-200 text-red-900 border-red-300',             pillDark: 'bg-[#fecaca] text-[#7f1d1d] border-red-200/80',     cardLight: 'bg-red-50/90 border-red-300',         cardDark: 'bg-red-950/40 border-red-800/70',         dot: 'bg-red-600' },
+      PL: { code: 'PL', label: 'Privilege Leave',    shortLabel: 'PL',      light: 'bg-yellow-200 text-yellow-950 border-yellow-400',    dark: 'bg-yellow-500/30 text-yellow-200 border-yellow-500/60',    pillLight: 'bg-yellow-200 text-yellow-950 border-yellow-400',    pillDark: 'bg-[#fef08a] text-[#713f12] border-yellow-300/80', cardLight: 'bg-yellow-50/95 border-yellow-300',   cardDark: 'bg-yellow-950/35 border-yellow-700/70',   dot: 'bg-yellow-400' },
+      HD: { code: 'HD', label: 'Half Day',           shortLabel: 'Half Day',light: 'bg-orange-100 text-orange-800 border-orange-300',    dark: 'bg-orange-900/50 text-orange-200 border-orange-700/70',    pillLight: 'bg-orange-100 text-orange-900 border-orange-200',    pillDark: 'bg-[#fed7aa] text-[#7c2d12] border-orange-200/80',  cardLight: 'bg-orange-50/80 border-orange-200',   cardDark: 'bg-orange-950/35 border-orange-800/60',   dot: 'bg-orange-500' },
+      OH: { code: 'OH', label: 'Optional Holiday',   shortLabel: 'OH',      light: 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-300', dark: 'bg-fuchsia-900/50 text-fuchsia-200 border-fuchsia-700/70', pillLight: 'bg-fuchsia-100 text-fuchsia-900 border-fuchsia-200', pillDark: 'bg-[#f5d0fe] text-[#701a75] border-fuchsia-200/80', cardLight: 'bg-fuchsia-50/80 border-fuchsia-200', cardDark: 'bg-fuchsia-950/35 border-fuchsia-800/60', dot: 'bg-fuchsia-500' },
+      MH: { code: 'MH', label: 'Mandatory Holiday',  shortLabel: 'MH',      light: 'bg-purple-100 text-purple-800 border-purple-300',    dark: 'bg-purple-900/50 text-purple-200 border-purple-700/70',    pillLight: 'bg-purple-100 text-purple-900 border-purple-200',    pillDark: 'bg-[#e9d5ff] text-[#581c87] border-purple-200/80',  cardLight: 'bg-purple-50/80 border-purple-200',   cardDark: 'bg-purple-950/35 border-purple-800/60',   dot: 'bg-purple-500' }
     };
 
     const AVATAR_GRADIENTS = [
@@ -395,6 +435,30 @@
       if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
       const dt = parseIsoUtc(iso);
       return `${pad2(dt.getUTCDate())}-${MONTH_SHORT[dt.getUTCMonth()]}`;
+    }
+
+    function formatIsoLongDash(iso) {
+      if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+      const dt = parseIsoUtc(iso);
+      return `${pad2(dt.getUTCDate())}-${MONTH_SHORT[dt.getUTCMonth()]}-${dt.getUTCFullYear()}`;
+    }
+
+    function buildWeekDateItems(mondayIso) {
+      const start = mondayIso || '2026-12-21';
+      return Array.from({ length: 7 }, (_, i) => {
+        const iso = addDaysIso(start, i);
+        const dt = parseIsoUtc(iso);
+        const dow = dt.getUTCDay();
+        return {
+          iso,
+          dayNum: dt.getUTCDate(),
+          dow,
+          dayShort: DAY_SHORT[dow],
+          isWeekend: dow === 0 || dow === 6,
+          dmy: `${pad2(dt.getUTCDate())}/${pad2(dt.getUTCMonth() + 1)}/${dt.getUTCFullYear()}`,
+          compact: `${pad2(dt.getUTCDate())}-${MONTH_SHORT[dt.getUTCMonth()]}`
+        };
+      });
     }
 
     function getMondayIso(iso) {
@@ -1520,6 +1584,387 @@
       );
     }
 
+    // Sleek 7-Day Personal Strip matching the portal hero banner
+    function WeekStripBar({ agent, weekDates, cells, todayIso, isDark, agentOptions, onChangeAgent, onPickDate, onPrevWeek, onTodayWeek, onNextWeek }) {
+      const key = agent ? getAgentKey(agent) : '';
+      return (
+        <div className={`rounded-2xl border p-4 sm:p-5 space-y-3 ${isDark ? 'roster-hero-dark border-blue-400/15' : 'roster-hero-light border-indigo-200/80'}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              {agent && <MemberAvatar name={agent.empName} seed={agent.empId} size="sm" />}
+              <div className="min-w-0">
+                <div className={`text-[10px] font-bold uppercase tracking-widest ${isDark ? 'text-blue-200/75' : 'text-indigo-700/80'}`}>
+                  {agent ? `${agent.empName} · Weekly Roster` : 'Weekly Roster'}
+                </div>
+                {weekDates.length > 0 && (
+                  <div className={`text-[11px] font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    {formatIsoLongDash(weekDates[0].iso)} to {formatIsoLongDash(weekDates[weekDates.length - 1].iso)}
+                  </div>
+                )}
+              </div>
+              {Array.isArray(agentOptions) && agentOptions.length > 1 && onChangeAgent && (
+                <select
+                  value={key}
+                  onChange={(e) => onChangeAgent(e.target.value)}
+                  aria-label="Preview agent strip"
+                  className={`ml-1 px-2.5 py-1 rounded-xl border text-[11px] font-semibold cursor-pointer ${
+                    isDark ? 'bg-slate-900/80 border-white/10 text-slate-200' : 'bg-white border-slate-200 text-slate-700'
+                  }`}
+                >
+                  {agentOptions.map((a) => (
+                    <option key={getAgentKey(a)} value={getAgentKey(a)}>{a.empName}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+            {(onPrevWeek || onNextWeek || onTodayWeek) && (
+              <div className="flex items-center gap-1">
+                {onPrevWeek && (
+                  <button
+                    type="button"
+                    onClick={onPrevWeek}
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-bold transition ${isDark ? 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}`}
+                    title="Previous Week"
+                  >
+                    ←
+                  </button>
+                )}
+                {onTodayWeek && (
+                  <button
+                    type="button"
+                    onClick={onTodayWeek}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition ${isDark ? 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}`}
+                  >
+                    This Week
+                  </button>
+                )}
+                {onNextWeek && (
+                  <button
+                    type="button"
+                    onClick={onNextWeek}
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-bold transition ${isDark ? 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}`}
+                    title="Next Week"
+                  >
+                    →
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2.5">
+            {weekDates.map((d) => {
+              const code = (key && cells[key] && cells[key][d.iso]) || '';
+              const meta = SHIFT_META[code];
+              const dt = parseIsoUtc(d.iso);
+              const isToday = d.iso === todayIso;
+              const pillCls = meta
+                ? (isDark ? meta.pillDark : meta.pillLight)
+                : (isDark ? 'bg-slate-800 text-slate-400 border-slate-700' : 'bg-slate-100 text-slate-400 border-slate-200');
+              const pillText = meta ? (code === 'M' || code === 'P' ? 'Maker' : meta.shortLabel) : '—';
+              return (
+                <button
+                  key={d.iso}
+                  type="button"
+                  onClick={() => onPickDate && onPickDate(d.iso)}
+                  className={`rounded-2xl border px-3 py-3 text-center transition hover:-translate-y-0.5 ${
+                    isDark
+                      ? 'bg-[#090d16]/85 border-white/10 hover:border-blue-400/45 text-slate-100'
+                      : 'bg-white border-slate-200 hover:border-indigo-300 text-slate-900 shadow-sm'
+                  } ${isToday ? 'ring-2 ring-blue-500/80 shadow-lg shadow-blue-500/20' : ''}`}
+                >
+                  <div className={`text-[10px] font-bold uppercase tracking-widest ${d.isWeekend ? (isDark ? 'text-amber-300' : 'text-rose-600') : (isDark ? 'text-slate-400' : 'text-slate-500')}`}>
+                    {d.dayShort}
+                  </div>
+                  <div className="font-editorial text-[28px] leading-none font-medium mt-1">
+                    {pad2(d.dayNum)}
+                  </div>
+                  <div className={`text-[9px] uppercase tracking-wider font-semibold mt-1 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                    {MONTH_SHORT[dt.getUTCMonth()]}-{dt.getUTCFullYear()}
+                  </div>
+                  <div className="mt-2.5 flex justify-center">
+                    <span className={`inline-flex items-center justify-center min-w-[62px] px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold leading-tight ${pillCls}`}>
+                      {pillText}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // Compact horizontal pill Legend matching the Published Roster board
+    function PublishedRosterLegend({ isDark }) {
+      const entries = [
+        { code: 'P',  label: 'Maker / Present' },
+        { code: 'M',  label: 'Maker' },
+        { code: 'C',  label: 'Checker' },
+        { code: 'WO', label: 'Week Off' },
+        { code: 'PL', label: 'Privilege Leave' },
+        { code: 'SL', label: 'Sick Leave' },
+        { code: 'TR', label: 'Training' },
+        { code: 'OH', label: 'Holiday' }
+      ];
+      return (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className={`text-[10px] font-bold uppercase tracking-widest ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+            Legend:
+          </span>
+          {entries.map((e) => {
+            const meta = SHIFT_META[e.code];
+            return (
+              <span key={e.code} className="inline-flex items-center gap-1.5 text-[11px]">
+                <span className={`inline-flex items-center justify-center min-w-[26px] px-1.5 py-0.5 rounded-full border text-[10px] font-extrabold leading-none ${isDark ? meta.pillDark : meta.pillLight}`}>
+                  {e.code}
+                </span>
+                <span className={isDark ? 'text-slate-400' : 'text-slate-600'}>{e.label}</span>
+              </span>
+            );
+          })}
+        </div>
+      );
+    }
+
+    // Sleek Published Roster Board card (editable flat pastel pills in Admin, read-only in Agent view)
+    function PublishedRosterBoard({
+      weekDates,
+      title,
+      subtitle,
+      rosterAgents,
+      cells,
+      todayIso,
+      viewerKey,
+      editable = false,
+      onCellChange,
+      onAgentClick,
+      planMinHc = 4,
+      isDark,
+      onFillWeek,
+      onRemoveWeek,
+      confirmRemove = false,
+      onRequestConfirmRemove,
+      onCancelConfirmRemove,
+      badgeLabel = 'Published Roster'
+    }) {
+      return (
+        <div className={`rounded-3xl border overflow-hidden ${isDark ? 'roster-board-dark border-white/10 text-slate-100' : 'roster-board-light border-slate-200 text-slate-900'}`}>
+          {/* Board Header */}
+          <div className={`px-5 sm:px-7 pt-5 pb-4 border-b space-y-4 ${isDark ? 'border-white/[0.07]' : 'border-slate-200/80'}`}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className={`flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest ${isDark ? 'text-blue-400' : 'text-indigo-600'}`}>
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-500 inline-block" />
+                  <span>{badgeLabel}</span>
+                </div>
+                <h3 className="font-editorial text-2xl sm:text-[30px] leading-tight font-medium tracking-tight">
+                  {title}
+                </h3>
+                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  {subtitle}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {onFillWeek && (
+                  <button
+                    type="button"
+                    onClick={onFillWeek}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition ${
+                      isDark
+                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                    }`}
+                  >
+                    + Fill Week
+                  </button>
+                )}
+                {onRemoveWeek && (
+                  confirmRemove ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={onRemoveWeek}
+                        className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition"
+                      >
+                        Confirm Clear
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onCancelConfirmRemove}
+                        className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                          isDark ? 'bg-white/5 border-white/15 text-slate-300 hover:bg-white/10' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onRequestConfirmRemove}
+                      className={`px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                        isDark
+                          ? 'bg-red-500/15 border-red-500/30 text-red-300 hover:bg-red-500/25'
+                          : 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100'
+                      }`}
+                    >
+                      Remove
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            <PublishedRosterLegend isDark={isDark} />
+          </div>
+
+          {/* Sleek Matrix Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs border-collapse min-w-[760px]">
+              <thead>
+                <tr className={`border-b ${isDark ? 'border-white/[0.07] text-slate-400' : 'border-slate-200 text-slate-500'}`}>
+                  <th className={`px-5 sm:px-7 py-3.5 text-left text-[11px] font-bold sticky left-0 z-10 min-w-[215px] ${isDark ? 'bg-[#0e121b]' : 'bg-white'}`}>
+                    Agent
+                  </th>
+                  {weekDates.map((d) => {
+                    const isToday = d.iso === todayIso;
+                    return (
+                      <th
+                        key={d.iso}
+                        className={`px-2 py-3.5 text-center min-w-[96px] ${
+                          isToday
+                            ? (isDark ? 'text-blue-300 bg-blue-500/[0.06]' : 'text-indigo-700 bg-indigo-50/70')
+                            : d.isWeekend
+                              ? (isDark ? 'text-slate-300' : 'text-slate-700')
+                              : ''
+                        }`}
+                      >
+                        <div className="text-[10px] font-bold uppercase tracking-widest flex items-center justify-center gap-1">
+                          <span>{d.dayShort}</span>
+                          {isToday && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 inline-block" title="Today" />}
+                        </div>
+                        <div className={`text-[10px] font-medium mt-0.5 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                          {formatIsoLongDash(d.iso)}
+                        </div>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+
+              <tbody>
+                {rosterAgents.map((ag) => {
+                  const agKey = getAgentKey(ag);
+                  const isYou = Boolean(viewerKey && agKey === viewerKey);
+                  return (
+                    <tr
+                      key={agKey}
+                      className={`border-b transition ${
+                        isDark ? 'border-white/[0.05]' : 'border-slate-100'
+                      } ${
+                        isYou
+                          ? (isDark ? 'bg-blue-500/[0.09] hover:bg-blue-500/[0.13]' : 'bg-indigo-50/80 hover:bg-indigo-50')
+                          : (isDark ? 'hover:bg-white/[0.025]' : 'hover:bg-slate-50/80')
+                      }`}
+                    >
+                      <td className={`px-5 sm:px-7 py-3.5 sticky left-0 z-10 ${
+                        isYou
+                          ? (isDark ? 'bg-[#101829]' : 'bg-indigo-50')
+                          : (isDark ? 'bg-[#0e121b]' : 'bg-white')
+                      }`}>
+                        <button
+                          type="button"
+                          onClick={() => onAgentClick && onAgentClick(ag)}
+                          className="flex items-center gap-3 text-left w-full group"
+                        >
+                          <div className={`rounded-xl shrink-0 ${isYou ? 'ring-2 ring-cyan-400/90 ring-offset-2 ' + (isDark ? 'ring-offset-[#101829]' : 'ring-offset-indigo-50') : ''}`}>
+                            <MemberAvatar name={ag.empName} seed={ag.empId} size="sm" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-[13px] truncate group-hover:text-blue-500 dark:group-hover:text-blue-300 transition">
+                                {ag.empName}
+                              </span>
+                              {isYou && (
+                                <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider shrink-0 ${
+                                  isDark ? 'bg-blue-500/20 text-blue-300' : 'bg-indigo-100 text-indigo-700'
+                                }`}>
+                                  You
+                                </span>
+                              )}
+                            </div>
+                            <div className={`text-[10px] font-medium tracking-wide ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                              {ag.empId}
+                            </div>
+                          </div>
+                        </button>
+                      </td>
+
+                      {weekDates.map((d) => {
+                        const val = (cells[agKey] && cells[agKey][d.iso]) || '';
+                        const meta = SHIFT_META[val];
+                        const isToday = d.iso === todayIso;
+                        const pillCls = meta
+                          ? (isDark ? meta.pillDark : meta.pillLight)
+                          : (isDark ? 'bg-white/[0.04] border-white/10 text-slate-500' : 'bg-slate-100 border-slate-200 text-slate-400');
+
+                        return (
+                          <td
+                            key={d.iso}
+                            className={`px-2 py-3 text-center ${isToday ? (isDark ? 'bg-blue-500/[0.04]' : 'bg-indigo-50/45') : ''}`}
+                          >
+                            {editable ? (
+                              <select
+                                value={val}
+                                onChange={(e) => onCellChange && onCellChange(agKey, d.iso, e.target.value)}
+                                aria-label={`${ag.empName} on ${formatIsoLongDash(d.iso)}`}
+                                className={`roster-pill-select inline-block w-[58px] h-7 rounded-full border text-[11px] font-extrabold cursor-pointer transition hover:scale-105 hover:ring-2 hover:ring-blue-400/50 ${pillCls}`}
+                              >
+                                <option value="">—</option>
+                                {SHIFT_CODES.map((c) => <option key={c} value={c}>{c}</option>)}
+                              </select>
+                            ) : (
+                              <span className={`inline-flex items-center justify-center min-w-[54px] h-7 px-2 rounded-full border text-[11px] font-extrabold ${pillCls}`}>
+                                {val || '—'}
+                              </span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+
+              <tfoot>
+                <tr className={`border-t text-[11px] font-bold ${isDark ? 'border-white/[0.08] bg-white/[0.02] text-slate-300' : 'border-slate-200 bg-slate-50/90 text-slate-700'}`}>
+                  <td className={`px-5 sm:px-7 py-3 sticky left-0 z-10 ${isDark ? 'bg-[#0c1018]' : 'bg-slate-50'}`}>
+                    Daily HC (Min: {planMinHc})
+                  </td>
+                  {weekDates.map((d) => {
+                    const dc = calcDayCounts(cells, rosterAgents, d.iso);
+                    const low = dc.recorded > 0 && dc.hc < planMinHc;
+                    return (
+                      <td key={d.iso} className="px-2 py-2.5 text-center">
+                        <div className={`font-extrabold ${low ? 'text-red-500 dark:text-red-400' : (isDark ? 'text-emerald-300' : 'text-indigo-700')}`}>
+                          {dc.hc} HC
+                        </div>
+                        <div className={`text-[9px] font-medium ${isDark ? 'text-slate-500' : 'text-slate-500'}`}>
+                          {dc.maker}M · {dc.checker}C · {dc.wo}WO
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      );
+    }
+
     function MonthlyPagesBar({ selectedYear, activeMonthNum, onChangeYear, onSelectMonth, cells, targetAgentKey, isDark }) {
       return (
         <div className={`rounded-2xl border p-3 sm:p-4 ${isDark ? 'glass-dark border-slate-700/80' : 'glass-light border-slate-200/90 shadow-sm'}`}>
@@ -2152,6 +2597,10 @@
       const [overviewWeekStartIso, setOverviewWeekStartIso] = useState(() => getMondayIso(istNow.iso));
       const [overviewMonthIso, setOverviewMonthIso] = useState(() => istNow.iso.slice(0, 7));
       const [selectedMonthIso, setSelectedMonthIso] = useState(() => istNow.iso.slice(0, 7));
+      const [rosterWeekMode, setRosterWeekMode] = useState('single'); // single | all
+      const [rosterFocusMonIso, setRosterFocusMonIso] = useState(() => getMondayIso(istNow.iso));
+      const [confirmClearWeek, setConfirmClearWeek] = useState('');
+      const [stripAgentKey, setStripAgentKey] = useState('');
       const [statsSubView, setStatsSubView] = useState('matrix'); // matrix | dates
       const [dailySubView, setDailySubView] = useState('table'); // table | activity
       const [expandedStatsKey, setExpandedStatsKey] = useState('');
@@ -2293,6 +2742,7 @@
       const selectedMonthDates = useMemo(() => getMonthDates(selectedMonthIso), [selectedMonthIso]);
       const selectedMonthIsos = useMemo(() => selectedMonthDates.map((d) => d.iso), [selectedMonthDates]);
       const selectedMonthWeeks = useMemo(() => groupDatesIntoWeeks(selectedMonthDates), [selectedMonthDates]);
+      const focusedWeekDates = useMemo(() => buildWeekDateItems(rosterFocusMonIso), [rosterFocusMonIso]);
       const selectedYearAllIsos = useMemo(() => {
         const list = [];
         for (let m = 1; m <= 12; m++) {
@@ -2558,6 +3008,7 @@
         if (firstIso) {
           setSelectedMonthIso(firstIso.slice(0, 7));
           setOverviewWeekStartIso(getMondayIso(firstIso));
+          setRosterFocusMonIso(getMondayIso(firstIso));
           setBriefingDateIso(firstIso);
         }
         setShowAddDataModal(false);
@@ -2592,6 +3043,7 @@
           setSelectedMonthIso(coversToday ? now.iso.slice(0, 7) : firstIso.slice(0, 7));
           setOverviewMonthIso(coversToday ? now.iso.slice(0, 7) : firstIso.slice(0, 7));
           setOverviewWeekStartIso(getMondayIso(coversToday ? now.iso : firstIso));
+          setRosterFocusMonIso(getMondayIso(coversToday ? now.iso : firstIso));
           setBriefingDateIso(coversToday ? now.iso : firstIso);
         }
         if (!silent) {
@@ -2697,6 +3149,23 @@
         showToast(`Filled blank cells for ${formatIsoCompact(mondayIso)} – ${formatIsoCompact(endIso)}.`);
       }, [rosterAgents, pushUndo, showToast]);
 
+      const handleClearWeekShifts = useCallback((startIso, endIso) => {
+        const isos = getDatesInRange(startIso, endIso);
+        if (!isos.length) return;
+        pushUndo(`Clear ${formatIsoLongDash(startIso)} to ${formatIsoLongDash(endIso)}`);
+        setCells((prev) => {
+          const next = JSON.parse(JSON.stringify(prev || {}));
+          rosterAgents.forEach((ag) => {
+            const k = getAgentKey(ag);
+            if (!next[k]) return;
+            isos.forEach((iso) => { delete next[k][iso]; });
+          });
+          return next;
+        });
+        setConfirmClearWeek('');
+        showToast(`Cleared week ${formatIsoLongDash(startIso)} to ${formatIsoLongDash(endIso)}.`);
+      }, [rosterAgents, pushUndo, showToast]);
+
       /* --- Auto-Plan & Draft 1–4 Handlers --- */
 
       const handleGenerateAllDrafts = useCallback(() => {
@@ -2769,6 +3238,7 @@
         if (draft.startIso) {
           setSelectedMonthIso(draft.startIso.slice(0, 7));
           setOverviewWeekStartIso(getMondayIso(draft.startIso));
+          setRosterFocusMonIso(getMondayIso(draft.startIso));
           setBriefingDateIso(draft.startIso);
         }
         setActiveTab('Roster');
@@ -3032,8 +3502,8 @@
 
       const dirFilteredAgents = useMemo(() => {
         const q = dirSearch.trim().toLowerCase();
-        return agents.filter((a) => !q || a.empName.toLowerCase().includes(q) || String(a.empId || '').toLowerCase().includes(q));
-      }, [agents, dirSearch]);
+        return rosterAgents.filter((a) => !q || a.empName.toLowerCase().includes(q) || String(a.empId || '').toLowerCase().includes(q));
+      }, [rosterAgents, dirSearch]);
 
       return (
         <div className="min-h-screen flex flex-col">
@@ -3169,16 +3639,16 @@
                       onChange={(e) => {
                         const key = e.target.value;
                         setHomeDropdownValue(key);
-                        const found = agents.find((a) => getAgentKey(a) === key);
+                        const found = rosterAgents.find((a) => getAgentKey(a) === key);
                         if (found) handleSelectAgent(found);
                       }}
                       aria-label="Select your name"
                       className={`flex-1 px-4 py-3 rounded-2xl border-2 text-sm sm:text-base font-bold cursor-pointer focus:border-indigo-500 transition ${inputCls}`}
                     >
                       <option value="">Name</option>
-                      {agents.map((ag) => (
+                      {rosterAgents.map((ag) => (
                         <option key={getAgentKey(ag)} value={getAgentKey(ag)}>
-                          {ag.empName} ({ag.empId}){ag.inRoster === false ? ' · Off Roster' : ''}
+                          {ag.empName} ({ag.empId})
                         </option>
                       ))}
                     </select>
@@ -3225,7 +3695,7 @@
                     </button>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                    {agents.map((ag) => {
+                    {rosterAgents.map((ag) => {
                       const k = getAgentKey(ag);
                       const todayCode = (cells[k] && cells[k][istNow.iso]) || '';
                       return (
@@ -3241,13 +3711,7 @@
                           <div className="min-w-0 flex-1">
                             <div className="font-bold text-sm truncate">{ag.empName}</div>
                             <div className="mt-1 flex flex-wrap items-center gap-1">
-                              {ag.inRoster === false ? (
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${isDark ? 'bg-amber-950/40 border-amber-700 text-amber-200' : 'bg-amber-50 border-amber-300 text-amber-800'}`}>
-                                  Off Roster
-                                </span>
-                              ) : (
-                                <ShiftBadge code={todayCode} isDark={isDark} full={true} />
-                              )}
+                              <ShiftBadge code={todayCode} isDark={isDark} full={true} />
                             </div>
                           </div>
                         </button>
@@ -3269,7 +3733,7 @@
                 <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${cardCls}`}>
                   <div>
                     <h1 className="text-xl font-extrabold">Team Directory</h1>
-                    <p className={`text-xs ${mutedCls}`}>{rosterAgents.length} Roster Agents · {offRosterAdmins.length} Off-Roster Admin{offRosterAdmins.length === 1 ? '' : 's'}</p>
+                    <p className={`text-xs ${mutedCls}`}>{rosterAgents.length} Roster Agents</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <div className={`inline-flex rounded-xl p-1 border ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
@@ -3422,17 +3886,22 @@
                         onClick={() => setAppView('DIRECTORY')}
                         className={`px-3 py-2 rounded-xl border text-xs font-bold ${btnSecondary}`}
                       >
-                        All Team
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAppView('HOME')}
-                        className={`px-3 py-2 rounded-xl border text-xs font-bold ${btnSecondary}`}
-                      >
-                        ← Home
+                        ← Team
                       </button>
                     </div>
                   </div>
+
+                  {/* 7-Day Personal Strip Banner */}
+                  <WeekStripBar
+                    agent={selectedAgent}
+                    weekDates={focusedWeekDates}
+                    cells={cells}
+                    todayIso={istNow.iso}
+                    isDark={isDark}
+                    onPrevWeek={() => setRosterFocusMonIso((d) => addDaysIso(d, -7))}
+                    onTodayWeek={() => setRosterFocusMonIso(getMondayIso(istNow.iso))}
+                    onNextWeek={() => setRosterFocusMonIso((d) => addDaysIso(d, 7))}
+                  />
 
                   {/* 12 Monthly Pages Selector */}
                   <MonthlyPagesBar
@@ -3460,6 +3929,7 @@
                   <div className="flex flex-wrap gap-1.5">
                     {[
                       { id: 'schedule', label: 'Daily Schedule',      act: 'bg-emerald-600 text-white border-emerald-600' },
+                      { id: 'teamweek', label: 'Published Roster',    act: 'bg-blue-600 text-white border-blue-600' },
                       { id: 'year',     label: '12-Month Summary',    act: 'bg-indigo-600 text-white border-indigo-600' },
                       { id: 'dates',    label: 'Exact Dates',         act: 'bg-violet-600 text-white border-violet-600' },
                       { id: 'activity', label: 'All Agents Activity', act: 'bg-amber-500 text-white border-amber-500' }
@@ -3474,6 +3944,26 @@
                       </button>
                     ))}
                   </div>
+
+                  {/* Read-only Published Roster Board matching the portal design */}
+                  {agentSubTab === 'teamweek' && (
+                    <div className="space-y-3">
+                      <PublishedRosterBoard
+                        weekDates={focusedWeekDates}
+                        title={`Roster ${formatIsoLongDash(focusedWeekDates[0].iso)} to ${formatIsoLongDash(focusedWeekDates[focusedWeekDates.length - 1].iso)}`}
+                        subtitle={`Read-Only View · ${rosterAgents.length} Roster Agents`}
+                        rosterAgents={rosterAgents}
+                        cells={cells}
+                        todayIso={istNow.iso}
+                        viewerKey={agKey}
+                        editable={false}
+                        onAgentClick={handleSelectAgent}
+                        planMinHc={planMinHc}
+                        isDark={isDark}
+                        badgeLabel="Published Roster"
+                      />
+                    </div>
+                  )}
 
                   {/* Sub-tab 1: Daily Schedule (Week 1, Week 2... Table + Grid Cards Toggle) */}
                   {agentSubTab === 'schedule' && (() => {
@@ -3956,210 +4446,7 @@
                 </div>
 
                 {/* -------------------------------------------------------------
-                    TAB 1: TODAY (Overview & Quick Access)
-                ------------------------------------------------------------- */}
-                {activeTab === 'Today' && (
-                  <section className="space-y-4">
-                    {/* Quick Access Strip */}
-                    <div className="flex flex-wrap gap-2">
-                      {[
-                        { label: '+ Add Shifts',   cls: 'bg-emerald-600 text-white', action: () => openAddDataModal({ mode: 'manual', fromIso: istNow.iso, toIso: istNow.iso }) },
-                        { label: 'Paste Sheet',    cls: 'bg-indigo-600 text-white',  action: () => setShowSheetModal(true) },
-                        { label: isSyncing ? 'Syncing…' : 'Sync Sheet', cls: 'bg-sky-600 text-white', action: () => handleSyncSheet() },
-                        { label: 'Auto-Plan',      cls: 'bg-amber-500 text-white',   action: () => setActiveTab('Plan') },
-                        { label: '+ SL Request',   cls: 'bg-red-600 text-white',     action: () => openRequestModal('SL') },
-                        { label: 'Team & Admins',  cls: 'bg-violet-600 text-white',  action: () => setShowTeamModal(true) }
-                      ].map((q) => (
-                        <button
-                          key={q.label}
-                          type="button"
-                          onClick={q.action}
-                          className={`px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm hover:opacity-90 transition ${q.cls}`}
-                        >
-                          {q.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      {/* Left: Today's Briefing */}
-                      <div className={`lg:col-span-5 rounded-3xl border p-5 space-y-4 flex flex-col justify-between ${cardCls}`}>
-                        <div className="space-y-4">
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-500">Overview</span>
-                                {briefingDateIso === istNow.iso && (
-                                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[10px] font-bold">
-                                    LIVE TODAY
-                                  </span>
-                                )}
-                              </div>
-                              <h2 className="text-2xl font-extrabold mt-0.5">
-                                {briefingDateIso === istNow.iso ? "Today's Briefing" : 'Daily Briefing'}
-                              </h2>
-                              <p className={`text-xs ${mutedCls}`}>
-                                {formatIsoToShort(briefingDateIso)} · {rosterAgents.length} Roster Agents · {offRosterAdmins.length} Off-Roster Admin{offRosterAdmins.length === 1 ? '' : 's'}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1">
-                              <button type="button" onClick={() => setBriefingDateIso((d) => addDaysIso(d, -1))} className={`px-2 py-1 rounded-lg border text-xs font-bold ${btnSecondary}`}>←</button>
-                              <button type="button" onClick={() => { setBriefingDateIso(istNow.iso); setOverviewWeekStartIso(getMondayIso(istNow.iso)); setOverviewMonthIso(istNow.iso.slice(0, 7)); }} className={`px-2.5 py-1 rounded-lg border text-xs font-bold ${btnSecondary}`}>Today</button>
-                              <button type="button" onClick={() => setBriefingDateIso((d) => addDaysIso(d, 1))} className={`px-2 py-1 rounded-lg border text-xs font-bold ${btnSecondary}`}>→</button>
-                            </div>
-                          </div>
-
-                          {briefingCounts.recorded === 0 && (
-                            <div className={`rounded-2xl border p-3 text-xs space-y-2 ${isDark ? 'bg-amber-950/35 border-amber-800 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
-                              <div className="font-semibold">No shifts recorded yet for {formatIsoToDmy(briefingDateIso)}.</div>
-                              <div className="flex flex-wrap gap-2">
-                                <button type="button" onClick={() => handleAutoFillBlankWeek(getMondayIso(briefingDateIso))} className="px-2.5 py-1 rounded-lg bg-amber-500 text-white font-bold">Auto-Fill Blank Week</button>
-                                <button type="button" onClick={() => { setSelectedMonthIso(briefingDateIso.slice(0, 7)); setActiveTab('Roster'); }} className="px-2.5 py-1 rounded-lg bg-white text-slate-800 border border-amber-300 font-semibold">Edit Date →</button>
-                              </div>
-                            </div>
-                          )}
-
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                            {[
-                              { label: 'Working',    val: briefingCounts.hc,      sub: `Min HC: ${planMinHc}`, cls: isDark ? 'bg-indigo-950/45 border-indigo-800 text-indigo-300' : 'bg-indigo-50 border-indigo-200 text-indigo-700' },
-                              { label: 'Makers',     val: briefingCounts.maker,   sub: 'M / P shifts',         cls: isDark ? 'bg-emerald-950/45 border-emerald-800 text-emerald-300' : 'bg-emerald-50 border-emerald-200 text-emerald-700' },
-                              { label: 'Checkers',   val: briefingCounts.checker, sub: 'C shifts',             cls: isDark ? 'bg-amber-950/45 border-amber-800 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-700' },
-                              { label: 'Training',   val: briefingCounts.tr,      sub: 'TR shifts',            cls: isDark ? 'bg-sky-950/45 border-sky-800 text-sky-300' : 'bg-sky-50 border-sky-200 text-sky-700' },
-                              { label: 'Week Off',   val: briefingCounts.wo,      sub: 'WO off',               cls: isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-300 text-slate-800' },
-                              { label: 'SL / PL',    val: `${briefingCounts.sl} / ${briefingCounts.pl}`, sub: 'Red SL · Yel PL', cls: isDark ? 'bg-red-950/40 border-red-800 text-red-300' : 'bg-red-50 border-red-200 text-red-700' }
-                            ].map((kpi) => (
-                              <div key={kpi.label} className={`rounded-2xl border p-3 ${kpi.cls}`}>
-                                <div className="text-[11px] font-bold opacity-85">{kpi.label}</div>
-                                <div className="text-2xl font-extrabold mt-0.5">{kpi.val}</div>
-                                <div className="text-[10px] opacity-75 font-medium">{kpi.sub}</div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
-                          <button type="button" onClick={() => setActiveTab('Stats')} className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline">
-                            Team Stats & Exact Dates →
-                          </button>
-                          <button type="button" onClick={() => setActiveTab('Plan')} className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline">
-                            Plan Next Weeks →
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Right: Week-Wise / Month-Wise Summary */}
-                      <div className={`lg:col-span-7 rounded-3xl border p-5 space-y-4 ${cardCls}`}>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <h2 className="text-lg font-extrabold">
-                              {overviewMode === 'week'
-                                ? `Week Summary (${formatIsoCompact(overviewWeekIsos[0])} – ${formatIsoCompact(overviewWeekIsos[6])})`
-                                : `Month Summary (${formatMonthTitle(overviewMonthIso)})`}
-                            </h2>
-                            <p className={`text-xs ${mutedCls}`}>Click any day row to inspect its Briefing on the left.</p>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <div className={`inline-flex rounded-xl p-1 border ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
-                              <button type="button" onClick={() => setOverviewMode('week')} className={`px-2.5 py-1 rounded-lg text-xs font-bold ${overviewMode === 'week' ? 'bg-indigo-600 text-white' : mutedCls}`}>Week</button>
-                              <button type="button" onClick={() => setOverviewMode('month')} className={`px-2.5 py-1 rounded-lg text-xs font-bold ${overviewMode === 'month' ? 'bg-indigo-600 text-white' : mutedCls}`}>Month</button>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => overviewMode === 'week' ? setOverviewWeekStartIso((d) => addDaysIso(d, -7)) : setOverviewMonthIso((m) => shiftMonthIso(m, -1))}
-                              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold ${btnSecondary}`}
-                            >
-                              ←
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => { setOverviewWeekStartIso(getMondayIso(istNow.iso)); setOverviewMonthIso(istNow.iso.slice(0, 7)); setBriefingDateIso(istNow.iso); }}
-                              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold ${btnSecondary}`}
-                            >
-                              Current
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => overviewMode === 'week' ? setOverviewWeekStartIso((d) => addDaysIso(d, 7)) : setOverviewMonthIso((m) => shiftMonthIso(m, 1))}
-                              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold ${btnSecondary}`}
-                            >
-                              →
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="overflow-x-auto max-h-[380px] overflow-y-auto rounded-2xl border border-slate-200/70 dark:border-slate-700/70">
-                          <table className="w-full text-xs border-collapse min-w-[540px]">
-                            <thead className="sticky top-0 z-10">
-                              <tr className={isDark ? 'bg-slate-800 text-slate-200' : 'bg-slate-100 text-slate-700'}>
-                                <th className="p-2.5 text-left">Day & Date</th>
-                                <th className="p-2.5 text-center text-indigo-600 dark:text-indigo-300">HC</th>
-                                <th className="p-2.5 text-center text-emerald-600 dark:text-emerald-300">Maker</th>
-                                <th className="p-2.5 text-center text-amber-600 dark:text-amber-300">Checker</th>
-                                <th className="p-2.5 text-center">WO</th>
-                                <th className="p-2.5 text-center text-red-600 dark:text-red-400">SL</th>
-                                <th className="p-2.5 text-center text-yellow-700 dark:text-yellow-300">PL</th>
-                                <th className="p-2.5 text-center text-orange-600 dark:text-orange-300">HD</th>
-                                <th className="p-2.5 text-center text-purple-600 dark:text-purple-300">MH</th>
-                                <th className="p-2.5 text-center text-fuchsia-600 dark:text-fuchsia-300">OH</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {overviewSummaryRows.map((row) => {
-                                const isLow = row.recorded > 0 && row.hc < planMinHc;
-                                const isPicked = row.iso === briefingDateIso;
-                                return (
-                                  <tr
-                                    key={row.iso}
-                                    onClick={() => setBriefingDateIso(row.iso)}
-                                    className={`border-t cursor-pointer transition ${
-                                      isDark ? 'border-slate-800 hover:bg-slate-800/70' : 'border-slate-100 hover:bg-indigo-50/70'
-                                    } ${isPicked ? (isDark ? 'bg-indigo-950/50' : 'bg-indigo-100/70') : row.isWeekend ? (isDark ? 'bg-slate-900/40' : 'bg-amber-50/35') : ''}`}
-                                  >
-                                    <td className={`p-2.5 font-semibold whitespace-nowrap ${row.isWeekend ? 'text-rose-600 dark:text-rose-400' : ''}`}>
-                                      <span>{row.label}</span>
-                                      {row.isToday && (
-                                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9px] font-bold">TODAY</span>
-                                      )}
-                                      {isLow && (
-                                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300 text-[9px] font-bold">LOW</span>
-                                      )}
-                                    </td>
-                                    <td className={`p-2.5 text-center font-extrabold ${isLow ? 'text-red-600 dark:text-red-400' : 'text-indigo-600 dark:text-indigo-300'}`}>{row.hc}</td>
-                                    <td className="p-2.5 text-center font-bold text-emerald-600 dark:text-emerald-300">{row.maker}</td>
-                                    <td className="p-2.5 text-center font-bold text-amber-600 dark:text-amber-300">{row.checker}</td>
-                                    <td className="p-2.5 text-center font-semibold">{row.wo}</td>
-                                    <td className="p-2.5 text-center font-bold text-red-600 dark:text-red-400">{row.sl}</td>
-                                    <td className="p-2.5 text-center font-bold text-yellow-700 dark:text-yellow-300">{row.pl}</td>
-                                    <td className="p-2.5 text-center">{row.hd}</td>
-                                    <td className="p-2.5 text-center">{row.mh}</td>
-                                    <td className="p-2.5 text-center">{row.oh}</td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                            <tfoot>
-                              <tr className={`border-t-2 font-extrabold ${isDark ? 'bg-slate-800 border-slate-600' : 'bg-slate-100 border-slate-300'}`}>
-                                <td className="p-2.5">{overviewMode === 'week' ? 'WEEK TOTAL' : 'MONTH TOTAL'}</td>
-                                <td className="p-2.5 text-center text-indigo-600 dark:text-indigo-300">{overviewTotals.hc}</td>
-                                <td className="p-2.5 text-center text-emerald-600 dark:text-emerald-300">{overviewTotals.maker}</td>
-                                <td className="p-2.5 text-center text-amber-600 dark:text-amber-300">{overviewTotals.checker}</td>
-                                <td className="p-2.5 text-center">{overviewTotals.wo}</td>
-                                <td className="p-2.5 text-center text-red-600 dark:text-red-400">{overviewTotals.sl}</td>
-                                <td className="p-2.5 text-center text-yellow-700 dark:text-yellow-300">{overviewTotals.pl}</td>
-                                <td className="p-2.5 text-center">{overviewTotals.hd}</td>
-                                <td className="p-2.5 text-center">{overviewTotals.mh}</td>
-                                <td className="p-2.5 text-center">{overviewTotals.oh}</td>
-                              </tr>
-                            </tfoot>
-                          </table>
-                        </div>
-                      </div>
-                    </div>
-                  </section>
-                )}
-
-                {/* -------------------------------------------------------------
-                    TAB 2: ROSTER (Week 1–5 Editable Tables + Color-Tinted Codes)
+                    TAB 2: ROSTER (Sleek Portal Layout: 7-Day Strip + Published Roster Board)
                 ------------------------------------------------------------- */}
                 {activeTab === 'Roster' && (() => {
                   const monthHasAny = rosterAgents.some((a) => {
@@ -4169,26 +4456,82 @@
                   const monthGrand = sumIndividualStats(
                     rosterAgents.map((a) => calcAgentStatsForDates(cells, getAgentKey(a), selectedMonthIsos))
                   );
-                  const weekColors = ['border-l-emerald-500', 'border-l-indigo-500', 'border-l-amber-500', 'border-l-violet-500', 'border-l-sky-500', 'border-l-rose-500'];
+                  const activeAdminInRoster = activeAdmin && activeAdmin.inRoster !== false ? activeAdmin : null;
+                  const viewerKey = activeAdminInRoster ? getAgentKey(activeAdminInRoster) : '';
+                  const stripAgent =
+                    rosterAgents.find((a) => getAgentKey(a) === stripAgentKey) ||
+                    activeAdminInRoster ||
+                    rosterAgents[0] ||
+                    null;
+
+                  const selectRosterMonth = (mIso) => {
+                    setSelectedMonthIso(mIso);
+                    const mDates = getMonthDates(mIso);
+                    const coversToday = istNow.iso.slice(0, 7) === mIso;
+                    setRosterFocusMonIso(getMondayIso(coversToday ? istNow.iso : mDates[0].iso));
+                  };
+
+                  const focusStartIso = focusedWeekDates[0].iso;
+                  const focusEndIso = focusedWeekDates[focusedWeekDates.length - 1].iso;
+                  const focusKey = `focus-${focusStartIso}`;
 
                   return (
-                    <section className="space-y-4">
-                      <MonthlyPagesBar
-                        selectedYear={selectedYear}
-                        activeMonthNum={activeMonthNum}
-                        onChangeYear={(y) => setSelectedMonthIso(`${y}-${pad2(activeMonthNum)}`)}
-                        onSelectMonth={(m) => setSelectedMonthIso(`${selectedYear}-${pad2(m)}`)}
+                    <section className="space-y-5">
+                      {/* 1. Sleek 7-Day Hero Strip Banner */}
+                      <WeekStripBar
+                        agent={stripAgent}
+                        weekDates={focusedWeekDates}
                         cells={cells}
+                        todayIso={istNow.iso}
                         isDark={isDark}
+                        agentOptions={rosterAgents}
+                        onChangeAgent={(k) => setStripAgentKey(k)}
+                        onPrevWeek={() => {
+                          const prev = addDaysIso(rosterFocusMonIso, -7);
+                          setRosterFocusMonIso(prev);
+                          setSelectedMonthIso(prev.slice(0, 7));
+                        }}
+                        onTodayWeek={() => {
+                          setRosterFocusMonIso(getMondayIso(istNow.iso));
+                          setSelectedMonthIso(istNow.iso.slice(0, 7));
+                        }}
+                        onNextWeek={() => {
+                          const next = addDaysIso(rosterFocusMonIso, 7);
+                          setRosterFocusMonIso(next);
+                          setSelectedMonthIso(next.slice(0, 7));
+                        }}
                       />
 
-                      <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${cardCls}`}>
-                        <div>
-                          <h2 className="text-lg font-extrabold">{selectedMonthLabel} — Roster Tables</h2>
-                          <p className={`text-xs ${mutedCls}`}>
-                            Click any agent name for exact dates (dd/mm/yyyy). Off-Roster Admins are excluded automatically.
-                          </p>
+                      {/* 2. Compact Publish & Mode Action Row */}
+                      <div className="flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openAddDataModal({ mode: 'manual', fromIso: focusStartIso, toIso: focusEndIso })}
+                            className={`px-4 py-2 rounded-xl border text-xs font-bold shadow-sm transition inline-flex items-center gap-2 ${
+                              isDark
+                                ? 'bg-white/[0.08] border-white/15 text-slate-100 hover:bg-white/[0.14]'
+                                : 'bg-slate-900 border-slate-900 text-white hover:bg-slate-800'
+                            }`}
+                          >
+                            <span>Publish New Roster →</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openAddDataModal({ mode: 'paste' })}
+                            className={`px-3 py-2 rounded-xl border text-xs font-semibold transition ${btnSecondary}`}
+                          >
+                            Paste / Import
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowTeamModal(true)}
+                            className={`px-3 py-2 rounded-xl border text-xs font-semibold transition ${btnSecondary}`}
+                          >
+                            + Member
+                          </button>
                         </div>
+
                         <div className="flex flex-wrap items-center gap-2">
                           {savedDrafts.length > 0 && (
                             <div className="flex items-center gap-1.5">
@@ -4211,9 +4554,23 @@
                               </button>
                             </div>
                           )}
-                          <button type="button" onClick={() => openAddDataModal({ mode: 'manual', fromIso: selectedMonthIsos[0], toIso: selectedMonthIsos[selectedMonthIsos.length - 1] })} className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Add Shifts</button>
-                          <button type="button" onClick={() => openAddDataModal({ mode: 'paste' })} className={`px-3 py-1.5 rounded-xl border text-xs font-semibold ${btnSecondary}`}>Paste / Import</button>
-                          <button type="button" onClick={() => setShowTeamModal(true)} className={`px-3 py-1.5 rounded-xl border text-xs font-semibold ${btnSecondary}`}>+ Member</button>
+
+                          <div className={`inline-flex rounded-xl p-1 border ${isDark ? 'bg-slate-900/80 border-white/10' : 'bg-slate-100 border-slate-200'}`}>
+                            <button
+                              type="button"
+                              onClick={() => setRosterWeekMode('single')}
+                              className={`px-3 py-1 rounded-lg text-xs font-bold transition ${rosterWeekMode === 'single' ? 'bg-blue-600 text-white shadow-sm' : mutedCls}`}
+                            >
+                              Single Week
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRosterWeekMode('all')}
+                              className={`px-3 py-1 rounded-lg text-xs font-bold transition ${rosterWeekMode === 'all' ? 'bg-blue-600 text-white shadow-sm' : mutedCls}`}
+                            >
+                              All Weeks ({selectedMonthWeeks.length})
+                            </button>
+                          </div>
                         </div>
                       </div>
 
@@ -4233,124 +4590,70 @@
                         </div>
                       )}
 
-                      {/* Week 1–5 Cards */}
-                      {selectedMonthWeeks.map((wk, wIdx) => (
-                        <div key={wk.label} className={`rounded-2xl border border-l-4 overflow-hidden ${weekColors[wIdx % weekColors.length]} ${cardCls}`}>
-                          <div className={`px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2 ${isDark ? 'border-slate-700/80 bg-slate-800/40' : 'border-slate-200/80 bg-slate-50/70'}`}>
-                            <div>
-                              <span className="font-extrabold text-sm">{wk.label}</span>
-                              <span className={`ml-2 text-xs font-medium ${mutedCls}`}>{wk.rangeDmy}</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => openAddDataModal({ mode: 'manual', fromIso: wk.startIso, toIso: wk.endIso })}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600/90 hover:bg-emerald-700 text-white text-xs font-bold transition"
-                            >
-                              + Fill {wk.label}
-                            </button>
-                          </div>
-
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-xs border-collapse min-w-[700px]">
-                              <thead>
-                                <tr className={isDark ? 'bg-slate-900/60 text-slate-300' : 'bg-white text-slate-600'}>
-                                  <th className={`p-2.5 text-left sticky left-0 z-10 sticky-col-shadow min-w-[165px] ${isDark ? 'bg-slate-900' : 'bg-white'}`}>
-                                    Agent Name
-                                  </th>
-                                  {wk.dates.map((d) => (
-                                    <th
-                                      key={d.iso}
-                                      className={`p-2 text-center min-w-[82px] ${
-                                        d.iso === istNow.iso
-                                          ? (isDark ? 'bg-indigo-950/60 text-indigo-300' : 'bg-indigo-100/80 text-indigo-800')
-                                          : d.isWeekend
-                                            ? (isDark ? 'bg-slate-800/70 text-rose-400' : 'bg-amber-50/70 text-rose-600')
-                                            : ''
-                                      }`}
-                                    >
-                                      <div>{d.dayShort}</div>
-                                      <div className="text-[10px] font-semibold opacity-85">{d.dmy}</div>
-                                    </th>
-                                  ))}
-                                  <th className="p-2.5 text-center min-w-[120px]">M • C • TR • WO</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {rosterAgents.map((ag) => {
-                                  const agKey = getAgentKey(ag);
-                                  const wkStats = calcAgentStatsForDates(cells, agKey, wk.dates.map((d) => d.iso));
-                                  return (
-                                    <tr key={agKey} className={`border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
-                                      <td className={`p-2 sticky left-0 z-10 sticky-col-shadow ${isDark ? 'bg-slate-900/95' : 'bg-white/95'}`}>
-                                        <button
-                                          type="button"
-                                          onClick={() => { setDatePanelScope('month'); setDatePanelFilter('all'); setModalAgent(ag); }}
-                                          className="flex items-center gap-2 text-left hover:text-indigo-600 dark:hover:text-indigo-300 transition w-full"
-                                        >
-                                          <MemberAvatar name={ag.empName} seed={ag.empId} size="sm" />
-                                          <div className="min-w-0">
-                                            <div className="font-bold truncate underline decoration-indigo-300/70 underline-offset-2">{ag.empName}</div>
-                                            <div className={`text-[10px] ${mutedCls}`}>{ag.empId}</div>
-                                          </div>
-                                        </button>
-                                      </td>
-                                      {wk.dates.map((d) => {
-                                        const val = (cells[agKey] && cells[agKey][d.iso]) || '';
-                                        const meta = SHIFT_META[val];
-                                        return (
-                                          <td key={d.iso} className={`p-1.5 text-center ${d.isWeekend ? (isDark ? 'bg-slate-800/35' : 'bg-amber-50/35') : ''}`}>
-                                            <select
-                                              value={val}
-                                              onChange={(e) => handleCellChange(agKey, d.iso, e.target.value)}
-                                              aria-label={`${ag.empName} on ${d.dmy}`}
-                                              className={`w-full px-1.5 py-1.5 rounded-lg border text-xs font-bold text-center cursor-pointer transition ${
-                                                meta
-                                                  ? (isDark ? meta.dark : meta.light)
-                                                  : (isDark ? 'bg-slate-800/60 border-slate-700 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-400')
-                                              }`}
-                                            >
-                                              <option value="">—</option>
-                                              {SHIFT_CODES.map((c) => <option key={c} value={c}>{c}</option>)}
-                                            </select>
-                                          </td>
-                                        );
-                                      })}
-                                      <td className="p-2 text-center font-bold whitespace-nowrap">
-                                        <span className="text-emerald-600 dark:text-emerald-300">{wkStats.maker}</span>
-                                        <span className="opacity-40 mx-1">•</span>
-                                        <span className="text-amber-600 dark:text-amber-300">{wkStats.checker}</span>
-                                        <span className="opacity-40 mx-1">•</span>
-                                        <span className="text-sky-600 dark:text-sky-300">{wkStats.tr}</span>
-                                        <span className="opacity-40 mx-1">•</span>
-                                        <span>{wkStats.wo}</span>
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                              <tfoot>
-                                <tr className={`border-t-2 font-bold ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
-                                  <td className={`p-2 sticky left-0 z-10 sticky-col-shadow ${isDark ? 'bg-slate-800' : 'bg-slate-50'}`}>
-                                    Daily HC (Min: {planMinHc})
-                                  </td>
-                                  {wk.dates.map((d) => {
-                                    const dc = calcDayCounts(cells, rosterAgents, d.iso);
-                                    const low = dc.recorded > 0 && dc.hc < planMinHc;
-                                    return (
-                                      <td key={d.iso} className={`p-2 text-center ${low ? 'text-red-600 dark:text-red-400 font-extrabold' : 'text-indigo-600 dark:text-indigo-300'}`}>
-                                        {dc.hc}
-                                      </td>
-                                    );
-                                  })}
-                                  <td className="p-2 text-center text-[11px]">{wk.dates.length} days</td>
-                                </tr>
-                              </tfoot>
-                            </table>
-                          </div>
+                      {/* 3. Published Roster Board Card(s) */}
+                      {rosterWeekMode === 'single' ? (
+                        <PublishedRosterBoard
+                          weekDates={focusedWeekDates}
+                          title={`Roster ${formatIsoLongDash(focusStartIso)} to ${formatIsoLongDash(focusEndIso)}`}
+                          subtitle={`${activeAdminInRoster ? activeAdminInRoster.empName : 'Admin'} · ${rosterAgents.length} Roster Agents · Click any pill to edit`}
+                          rosterAgents={rosterAgents}
+                          cells={cells}
+                          todayIso={istNow.iso}
+                          viewerKey={viewerKey}
+                          editable={true}
+                          onCellChange={handleCellChange}
+                          onAgentClick={(ag) => { setDatePanelScope('month'); setDatePanelFilter('all'); setModalAgent(ag); }}
+                          planMinHc={planMinHc}
+                          isDark={isDark}
+                          onFillWeek={() => openAddDataModal({ mode: 'manual', fromIso: focusStartIso, toIso: focusEndIso })}
+                          onRemoveWeek={() => handleClearWeekShifts(focusStartIso, focusEndIso)}
+                          confirmRemove={confirmClearWeek === focusKey}
+                          onRequestConfirmRemove={() => setConfirmClearWeek(focusKey)}
+                          onCancelConfirmRemove={() => setConfirmClearWeek('')}
+                          badgeLabel="Published Roster"
+                        />
+                      ) : (
+                        <div className="space-y-5">
+                          {selectedMonthWeeks.map((wk) => {
+                            const wkKey = `wk-${wk.startIso}`;
+                            return (
+                              <PublishedRosterBoard
+                                key={wk.label}
+                                weekDates={wk.dates}
+                                title={`Roster ${formatIsoLongDash(wk.startIso)} to ${formatIsoLongDash(wk.endIso)}`}
+                                subtitle={`${wk.label} · ${rosterAgents.length} Roster Agents · Click any pill to edit`}
+                                rosterAgents={rosterAgents}
+                                cells={cells}
+                                todayIso={istNow.iso}
+                                viewerKey={viewerKey}
+                                editable={true}
+                                onCellChange={handleCellChange}
+                                onAgentClick={(ag) => { setDatePanelScope('month'); setDatePanelFilter('all'); setModalAgent(ag); }}
+                                planMinHc={planMinHc}
+                                isDark={isDark}
+                                onFillWeek={() => openAddDataModal({ mode: 'manual', fromIso: wk.startIso, toIso: wk.endIso })}
+                                onRemoveWeek={() => handleClearWeekShifts(wk.startIso, wk.endIso)}
+                                confirmRemove={confirmClearWeek === wkKey}
+                                onRequestConfirmRemove={() => setConfirmClearWeek(wkKey)}
+                                onCancelConfirmRemove={() => setConfirmClearWeek('')}
+                                badgeLabel={`${wk.label} · Published Roster`}
+                              />
+                            );
+                          })}
                         </div>
-                      ))}
+                      )}
 
-                      {/* Individual Summary for Selected Month */}
+                      {/* 4. 12 Monthly Pages Selector (kept cleanly below the Published Roster) */}
+                      <MonthlyPagesBar
+                        selectedYear={selectedYear}
+                        activeMonthNum={activeMonthNum}
+                        onChangeYear={(y) => selectRosterMonth(`${y}-${pad2(activeMonthNum)}`)}
+                        onSelectMonth={(m) => selectRosterMonth(`${selectedYear}-${pad2(m)}`)}
+                        cells={cells}
+                        isDark={isDark}
+                      />
+
+                      {/* 5. Individual Summary for Selected Month */}
                       <div className={`rounded-2xl border p-4 overflow-x-auto ${cardCls}`}>
                         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                           <h3 className="text-base font-extrabold">{selectedMonthLabel} — Individual Summary</h3>
