@@ -280,6 +280,24 @@
       return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(val));
     }
 
+    function canonicalNameForMatch(val) {
+      return String(val || '').trim().toLowerCase().replace(/paramita/g, 'parmita').replace(/\s+/g, ' ');
+    }
+
+    function emailsMatchLoosely(stored, typed) {
+      const s = normalizeEmail(stored);
+      const t = normalizeEmail(typed);
+      if (!s || !t) return false;
+      if (s === t) return true;
+      // Gently handle common Parmita / Paramita spelling variance on the same domain
+      const [sLocal, sDom] = s.split('@');
+      const [tLocal, tDom] = t.split('@');
+      if (sDom && sDom === tDom) {
+        return sLocal.replace(/paramita/g, 'parmita') === tLocal.replace(/paramita/g, 'parmita');
+      }
+      return false;
+    }
+
     function getShiftMeta(code) {
       const k = String(code || '').trim().toUpperCase();
       return SHIFT_META[k] || null;
@@ -492,7 +510,11 @@
     function normalizeLoadedAgents(raw) {
       const defaults = buildDefaultAgents();
       const defaultById = {};
-      defaults.forEach((d) => { defaultById[d.empId.toUpperCase()] = d; });
+      const defaultByName = {};
+      defaults.forEach((d) => {
+        defaultById[d.empId.toUpperCase()] = d;
+        defaultByName[canonicalNameForMatch(d.empName)] = d;
+      });
 
       if (!Array.isArray(raw) || raw.length === 0) return defaults;
 
@@ -507,7 +529,14 @@
         if (seen.has(key)) return;
         seen.add(key);
 
-        const def = defaultById[empId] || null;
+        // Match default record by Emp ID, cleaned alphanumeric ID, or canonical name (catches legacy ID mismatches)
+        const compactId = empId.replace(/[^A-Z0-9]/g, '');
+        const canonName = canonicalNameForMatch(empName);
+        const def = defaultById[empId]
+          || (compactId ? defaults.find((d) => d.empId.replace(/[^A-Z0-9]/g, '') === compactId) : null)
+          || defaultByName[canonName]
+          || (canonName.split(' ')[0] === 'parmita' ? defaults.find((d) => d.empId === 'RZP8788') : null)
+          || null;
         const rawRole = String(item.role || '').trim().toLowerCase();
         const legacyAdmin = Boolean(
           item.isAdmin === true ||
@@ -520,7 +549,8 @@
         const inRoster = item.inRoster === false
           ? false
           : (def && def.inRoster === false && item.inRoster === undefined ? false : true);
-        const email = normalizeEmail(item.email || item.workEmail || (def ? def.email : '') || '');
+        const savedEmail = normalizeEmail(item.email || item.workEmail || '');
+        const email = savedEmail || (def ? normalizeEmail(def.email) : '');
         cleaned.push({
           empId: empId || (def ? def.empId : key.slice(0, 8)),
           empName: empName || (def ? def.empName : empId),
@@ -1207,8 +1237,10 @@
     function splitDelimitedRows(text) {
       const cleaned = String(text || '').replace(/\u00a0/g, ' ').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
       if (!cleaned) return [];
-      const firstLine = cleaned.split('\n')[0] || '';
-      const delim = firstLine.includes('\t') ? '\t' : (firstLine.includes(',') ? ',' : '\t');
+      const sample = cleaned.split('\n').slice(0, 5).join('\n');
+      const tabCount = (sample.match(/\t/g) || []).length;
+      const commaCount = (sample.match(/,/g) || []).length;
+      const delim = tabCount > 0 ? '\t' : (commaCount > 0 ? ',' : '\t');
       const rows = [];
       let row = [];
       let field = '';
@@ -1238,18 +1270,20 @@
 
     function normalizeShiftCode(raw) {
       const s = String(raw || '').replace(/\u00a0/g, ' ').trim().toUpperCase();
-      if (!s || s === '-' || s === 'NA' || s === 'N/A') return '';
+      if (!s || s === '-' || s === '—' || s === 'NA' || s === 'N/A') return '';
       if (['M', 'P', 'C', 'TR', 'WO', 'SL', 'PL', 'HD', 'MH', 'OH'].includes(s)) return s;
-      const compact = s.replace(/[\s\-_/]+/g, '');
-      if (['MAKER', 'PRESENT', 'WORK', 'WORKING'].includes(compact)) return 'M';
-      if (['CHECKER', 'CHK', 'QC'].includes(compact)) return 'C';
-      if (['WEEKOFF', 'OFF', 'WEEKLYOFF', 'REST'].includes(compact)) return 'WO';
-      if (['SICK', 'SICKLEAVE', 'ML', 'MEDICAL'].includes(compact)) return 'SL';
-      if (['PRIVILEGE', 'PRIVILEGELEAVE', 'LEAVE', 'EL', 'CL', 'AL'].includes(compact)) return 'PL';
-      if (['TRAIN', 'TRG', 'TRAINING', 'ONBOARDING'].includes(compact)) return 'TR';
-      if (['HALF', 'HALFDAY'].includes(compact)) return 'HD';
-      if (['MANDATORYHOLIDAY', 'HOLIDAY', 'HOL', 'PH'].includes(compact)) return 'MH';
-      if (['OPTIONALHOLIDAY', 'OPT', 'OPTHOL', 'RH', 'FLOATING'].includes(compact)) return 'OH';
+      const noParens = s.replace(/\([^)]*\)/g, ' ').trim();
+      const compact = noParens.replace(/[\s\-_/]+/g, '');
+      if (['M', 'MAKER', 'PRESENT', 'WORK', 'WORKING', 'M1', 'M2'].includes(compact)) return 'M';
+      if (['P', 'PRESENTMAKER'].includes(compact)) return 'P';
+      if (['C', 'CHECKER', 'CHECK', 'CHK', 'QC', 'C1', 'C2', 'REVIEWER'].includes(compact)) return 'C';
+      if (['WO', 'WEEKOFF', 'OFF', 'WEEKLYOFF', 'REST'].includes(compact)) return 'WO';
+      if (['SL', 'SICK', 'SICKLEAVE', 'ML', 'MEDICAL'].includes(compact)) return 'SL';
+      if (['PL', 'PRIVILEGE', 'PRIVILEGELEAVE', 'LEAVE', 'EL', 'CL', 'AL'].includes(compact)) return 'PL';
+      if (['TR', 'TRAIN', 'TRG', 'TRAINING', 'ONBOARDING'].includes(compact)) return 'TR';
+      if (['HD', 'HALF', 'HALFDAY'].includes(compact)) return 'HD';
+      if (['MH', 'MANDATORYHOLIDAY', 'HOLIDAY', 'HOL', 'PH'].includes(compact)) return 'MH';
+      if (['OH', 'OPTIONALHOLIDAY', 'OPT', 'OPTHOL', 'RH', 'FLOATING'].includes(compact)) return 'OH';
       return null;
     }
 
@@ -1258,13 +1292,13 @@
       if (!cleaned) return '';
       const yrFallback = Number(defaultYear) || 2026;
 
-      // YYYY-MM-DD
-      let m = /\b(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})\b/.exec(cleaned);
+      // YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD
+      let m = /\b(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})\b/.exec(cleaned);
       if (m) return `${m[1]}-${pad2(m[2])}-${pad2(m[3])}`;
 
       // DD-MMM-YYYY / DD MMM YYYY / DD-MMM
-      const monMap = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-      m = /\b(\d{1,2})[\s\-\/,]+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-\/,']*(\d{2,4})?\b/i.exec(cleaned);
+      // Numeric DD/MM/YYYY, MM/DD/YYYY, DD.MM.YYYY, DD/MM/YY, DD/MM
+      m = /\b(\d{1,2})[\/\-\.](\d{1,2})(?:[\/\-\.](\d{2,4}))?\b/.exec(cleaned);
       if (m) {
         const yRaw = m[3] ? (m[3].length === 2 ? `20${m[3]}` : m[3]) : String(yrFallback);
         const mo = monMap[m[2].slice(0, 3).toLowerCase()];
@@ -1324,6 +1358,7 @@
         format: 'NONE',
         matchedCells: 0,
         updates: {},
+        emails: {},
         dates: [],
         matchedAgents: [],
         skippedOffRoster: [],
@@ -1332,6 +1367,10 @@
         warnings: []
       };
       if (!rows.length) return res;
+      if (/^https?:\/\/docs\.google\.com\/spreadsheets/i.test(String(rawText || '').trim())) {
+        res.warnings.push('That is a Google Sheet link — switch to the Google Sheet Sync tab and click Sync Sheet Now.');
+        return res;
+      }
 
       const dateSet = new Set();
       const agentSet = new Set();
@@ -1356,7 +1395,7 @@
       // Check vertical format (headers containing Date + Shift)
       const topScan = Math.min(rows.length, 6);
       let verticalHeaderIdx = -1;
-      let vIdCol = -1; let vNameCol = -1; let vDateCol = -1; let vShiftCol = -1;
+      let vIdCol = -1; let vNameCol = -1; let vEmailCol = -1; let vDateCol = -1; let vShiftCol = -1;
       for (let r = 0; r < topScan; r++) {
         const hdr = rows[r].map((c) => c.toLowerCase().replace(/\s+/g, ' '));
         const dIdx = hdr.findIndex((c) => /\bdate\b/.test(c));
@@ -1367,6 +1406,7 @@
           vShiftCol = sIdx;
           vIdCol = hdr.findIndex((c) => /\b(emp ?id|id|code)\b/.test(c) && !/\bname\b/.test(c) && c !== hdr[sIdx]);
           vNameCol = hdr.findIndex((c) => /\b(agent|emp ?name|name)\b/.test(c));
+          vEmailCol = hdr.findIndex((c) => /\b(email|e-?mail|mail)\b/.test(c));
           break;
         }
       }
@@ -1377,11 +1417,15 @@
           const row = rows[r];
           const iso = parseFlexibleDate(row[vDateCol], defaultYear, dateOrderPref);
           const ag = (vIdCol >= 0 ? matchAgentToken(row[vIdCol], agents) : null)
+            || (vEmailCol >= 0 ? matchAgentToken(row[vEmailCol], agents) : null)
             || (vNameCol >= 0 ? matchAgentToken(row[vNameCol], agents) : null);
           if (!ag) {
             const label = (vNameCol >= 0 ? row[vNameCol] : '') || (vIdCol >= 0 ? row[vIdCol] : '');
             if (label) unmatchedSet.add(label);
             continue;
+          }
+          if (vEmailCol >= 0 && isValidEmail(row[vEmailCol])) {
+            res.emails[getAgentKey(ag)] = normalizeEmail(row[vEmailCol]);
           }
           applyCell(ag, iso, row[vShiftCol]);
         }
@@ -1407,11 +1451,13 @@
           const hdrLower = rows[headerIdx].map((c) => c.toLowerCase());
           const idCol = hdrLower.findIndex((c) => /^(emp ?id|employee id|id)$/.test(c.trim()));
           const nameCol = hdrLower.findIndex((c) => /(agent|emp ?name|employee name|^name$)/.test(c.trim()));
+          const emailCol = hdrLower.findIndex((c) => /(email|e-?mail|^mail$)/.test(c.trim()));
           const firstDateCol = dateCols[0].cIdx;
           for (let r = headerIdx + 1; r < rows.length; r++) {
             const row = rows[r];
             let ag = null;
             if (idCol >= 0) ag = matchAgentToken(row[idCol], agents);
+            if (!ag && emailCol >= 0) ag = matchAgentToken(row[emailCol], agents);
             if (!ag && nameCol >= 0) ag = matchAgentToken(row[nameCol], agents);
             if (!ag) {
               for (let c = 0; c < firstDateCol; c++) {
@@ -1425,6 +1471,9 @@
                 unmatchedSet.add(maybeName);
               }
               continue;
+            }
+            if (emailCol >= 0 && isValidEmail(row[emailCol])) {
+              res.emails[getAgentKey(ag)] = normalizeEmail(row[emailCol]);
             }
             dateCols.forEach(({ cIdx, iso }) => applyCell(ag, iso, row[cIdx]));
           }
@@ -2734,7 +2783,7 @@
 
       const loggedInAgent = useMemo(() => {
         if (!agentSessionEmail) return null;
-        return rosterAgents.find((a) => normalizeEmail(a.email) === agentSessionEmail) || null;
+        return rosterAgents.find((a) => emailsMatchLoosely(a.email, agentSessionEmail)) || null;
       }, [agentSessionEmail, rosterAgents]);
 
       const isAdminUnlocked = Boolean(loggedInAdmin);
@@ -2771,14 +2820,22 @@
       const [overviewMonthIso, setOverviewMonthIso] = useState(() => istNow.iso.slice(0, 7));
       const [briefingDateIso, setBriefingDateIso] = useState(() => istNow.iso);
       const [rosterWeekStartIso, setRosterWeekStartIso] = useState(() => getMondayIso(istNow.iso));
-
-      // Home Login Form
+      // Home Login Form & Daily Roster Breakdown Date
       const [emailInput, setEmailInput] = useState('');
       const [emailError, setEmailError] = useState('');
+      const [homeDailyIso, setHomeDailyIso] = useState(() => istNow.iso);
 
       // Google Sheet Sync & Hidden Permanent 12:00 AM IST Auto-Update
       const [sheetUrl, setSheetUrl] = useState(() => {
-        try { return localStorage.getItem(STORAGE_KEYS.SHEET_URL) || ''; } catch (e) { return ''; }
+        try {
+          const params = new URLSearchParams(window.location.search || '');
+          const fromUrl = String(params.get('sheet') || '').trim();
+          if (fromUrl && /^https?:\/\//i.test(fromUrl)) {
+            localStorage.setItem(STORAGE_KEYS.SHEET_URL, fromUrl);
+            return fromUrl;
+          }
+          return localStorage.getItem(STORAGE_KEYS.SHEET_URL) || '';
+        } catch (e) { return ''; }
       });
       const [autoSync, setAutoSync] = useState(() => {
         try { return localStorage.getItem(STORAGE_KEYS.AUTO_SYNC) === 'on'; } catch (e) { return false; }
@@ -3019,6 +3076,26 @@
 
       // Today's Briefing & Overview Summary
       const briefingStats = useMemo(() => calcDayStats(cells, rosterAgents, briefingDateIso), [cells, rosterAgents, briefingDateIso]);
+
+      // Home Daily Basis Breakdown (Individual roster agents per shift for a single day only)
+      const homeDailyGroups = useMemo(() => {
+        const groups = { maker: [], checker: [], sl: [], pl: [], wo: [], oh: [], mh: [], tr: [], hd: [] };
+        rosterAgents.forEach((ag) => {
+          const k = getAgentKey(ag);
+          const code = String((cells && cells[k] && cells[k][homeDailyIso]) || '').toUpperCase();
+          if (code === 'M' || code === 'P') groups.maker.push(ag);
+          else if (code === 'C') groups.checker.push(ag);
+          else if (code === 'SL') groups.sl.push(ag);
+          else if (code === 'PL') groups.pl.push(ag);
+          else if (code === 'WO') groups.wo.push(ag);
+          else if (code === 'OH') groups.oh.push(ag);
+          else if (code === 'MH') groups.mh.push(ag);
+          else if (code === 'TR') groups.tr.push(ag);
+          else if (code === 'HD') groups.hd.push(ag);
+        });
+        return groups;
+      }, [cells, rosterAgents, homeDailyIso]);
+
       const overviewDateIsos = useMemo(() => {
         if (overviewMode === 'month') return getMonthIsos(overviewMonthIso);
         return Array.from({ length: 7 }, (_, i) => addDaysIso(overviewWeekStartIso, i));
@@ -3110,6 +3187,14 @@
           });
           return next;
         });
+        // Auto-backfill missing agent emails if an Email column was included in the sheet
+        if (parsed.emails && Object.keys(parsed.emails).length > 0) {
+          setAgents((prev) => prev.map((a) => {
+            const k = getAgentKey(a);
+            const foundEmail = parsed.emails[k];
+            return (foundEmail && !a.email) ? { ...a, email: foundEmail } : a;
+          }));
+        }
         const now = getIstDateParts(new Date());
         setLastSyncStr(`${sourceLabel} · ${now.timeStr.slice(0, 5)} IST`);
         const firstIso = parsed.dates[0];
@@ -3150,19 +3235,28 @@
           }
           return handleApplySpreadsheetText(text, 'AUTO', 'Sheet Sync', { silent });
         } catch (err) {
-          if (!silent) showToast(`Sync failed (${err.message}). Use Copy & Paste TSV below as fallback.`);
+          if (!silent) showToast(`Sync failed (${err.message}). In Google Sheets use File → Share → Publish to web → CSV, or Paste from Sheet.`);
           return false;
         } finally {
           if (!silent) setIsSyncing(false);
         }
       }, [sheetUrl, handleApplySpreadsheetText, showToast]);
 
-      // Optional 5-min Admin auto-sync when enabled
+      // Silently fetch live Google Sheet data on load for ALL viewers (Admin & Team) when a sheet URL is configured or shared via ?sheet=
+      const initialSheetFetchedRef = useRef('');
       useEffect(() => {
-        if (!autoSync || !isAdminUnlocked || !sheetUrl.trim()) return;
+        const cleanUrl = String(sheetUrl || '').trim();
+        if (!cleanUrl || initialSheetFetchedRef.current === cleanUrl) return;
+        initialSheetFetchedRef.current = cleanUrl;
+        handleSyncSheet({ silent: true, urlOverride: cleanUrl });
+      }, [sheetUrl, handleSyncSheet]);
+
+      // Optional 5-min auto-sync when enabled
+      useEffect(() => {
+        if (!autoSync || !sheetUrl.trim()) return;
         const timer = setInterval(() => { handleSyncSheet({ silent: true }); }, 5 * 60 * 1000);
         return () => clearInterval(timer);
-      }, [autoSync, isAdminUnlocked, sheetUrl, handleSyncSheet]);
+      }, [autoSync, sheetUrl, handleSyncSheet]);
 
       // Live IST Clock Tick (also triggers silent rollover on date change)
       useEffect(() => {
@@ -3172,6 +3266,7 @@
           if (next.iso !== lastKnownIsoRef.current) {
             const oldIso = lastKnownIsoRef.current;
             lastKnownIsoRef.current = next.iso;
+            setHomeDailyIso((prev) => prev === oldIso ? next.iso : prev);
             setBriefingDateIso((prev) => prev === oldIso ? next.iso : prev);
             setOverviewWeekStartIso((prev) => prev === getMondayIso(oldIso) ? getMondayIso(next.iso) : prev);
             setRosterWeekStartIso((prev) => prev === getMondayIso(oldIso) ? getMondayIso(next.iso) : prev);
@@ -3199,6 +3294,7 @@
           lastKnownIsoRef.current = now.iso;
           if (isNewDay) {
             setIstNow(now);
+            setHomeDailyIso(now.iso);
             setBriefingDateIso(now.iso);
             setOverviewWeekStartIso(getMondayIso(now.iso));
             setRosterWeekStartIso(getMondayIso(now.iso));
@@ -3242,14 +3338,25 @@
           setEmailError('Enter a valid work email (e.g., email@razorpay.com).');
           return;
         }
-        const matched = rosterAgents.find((a) => normalizeEmail(a.email) === clean);
+        const matched = rosterAgents.find((a) => emailsMatchLoosely(a.email, clean));
         if (!matched) {
-          setEmailError('This email is not registered on the active roster. Contact your Admin.');
+          const isOffRosterAdmin = adminAgents.some((a) => a.inRoster === false && emailsMatchLoosely(a.email, clean));
+          if (isOffRosterAdmin) {
+            setEmailError('This is an Admin-only account. Please click "Admin Unlock →" below.');
+            return;
+          }
+          const missingEmailsCount = rosterAgents.filter((a) => !a.email).length;
+          setEmailError(
+            missingEmailsCount > 0
+              ? `Email not linked on this browser (${missingEmailsCount} agent email(s) missing). Admin: open More ▾ → Team & Admins → Auto-Fill Emails.`
+              : 'This email is not registered on the active roster. Admin: verify emails in More ▾ → Team & Admins.'
+          );
           return;
         }
+        const sessionEmail = normalizeEmail(matched.email || clean);
         setEmailError('');
-        setAgentSessionEmail(clean);
-        try { localStorage.setItem(STORAGE_KEYS.AGENT_SESSION_EMAIL, clean); } catch (err) {}
+        setAgentSessionEmail(sessionEmail);
+        try { localStorage.setItem(STORAGE_KEYS.AGENT_SESSION_EMAIL, sessionEmail); } catch (err) {}
         setAgentSubTab('schedule');
         showToast(`Welcome back, ${matched.empName}!`);
       };
@@ -3901,6 +4008,39 @@
         showToast(`Removed ${cur.empName}.`);
       };
 
+      const handleRestoreDefaultEmails = () => {
+        const defaults = buildDefaultAgents();
+        let filled = 0;
+        setAgents((prev) => prev.map((a) => {
+          if (a.email && isValidEmail(a.email)) return a;
+          const compactId = getAgentKey(a).replace(/[^A-Z0-9]/g, '');
+          const canon = canonicalNameForMatch(a.empName);
+          const def = (compactId ? defaults.find((d) => d.empId.replace(/[^A-Z0-9]/g, '') === compactId) : null)
+            || defaults.find((d) => canonicalNameForMatch(d.empName) === canon)
+            || (canon.split(' ')[0] === 'parmita' ? defaults.find((d) => d.empId === 'RZP8788') : null);
+          if (def && def.email) {
+            filled += 1;
+            return { ...a, email: normalizeEmail(def.email) };
+          }
+          return a;
+        }));
+        showToast(filled > 0 ? `Auto-filled ${filled} missing team email(s).` : 'All matching team emails are already filled.');
+      };
+
+      const handleCopyTeamShareLink = () => {
+        const baseUrl = `${window.location.origin}${window.location.pathname}`;
+        const shareUrl = sheetUrl.trim()
+          ? `${baseUrl}?sheet=${encodeURIComponent(sheetUrl.trim())}`
+          : baseUrl;
+        if (copyTextSafe(shareUrl)) {
+          showToast(
+            sheetUrl.trim()
+              ? 'Copied Team Link with live Google Sheet sync!'
+              : 'Copied dashboard link (add a published Google Sheet CSV URL first to sync across devices).'
+          );
+        }
+      };
+
       const handleUploadLogoFile = (e) => {
         const f = e.target.files && e.target.files[0];
         if (!f) return;
@@ -4024,8 +4164,8 @@
                   <div className="flex items-center gap-2">
                     <span className="text-sm sm:text-base font-extrabold tracking-tight truncate">VCIP Roster</span>
                     {isAdminUnlocked && (
-                      <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold">
-                        Admin · {publishedByLabel}
+                      <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold whitespace-nowrap">
+                        {publishedByLabel === 'Admin' ? 'Admin Mode' : `Admin · ${publishedByLabel}`}
                       </span>
                     )}
                   </div>
@@ -4054,7 +4194,7 @@
                   {isDark ? 'Light' : 'Dark'}
                 </button>
                 {appView === 'HOME' && (
-                  <button type="button" onClick={handleOpenUnlock} className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold transition">
+                  <button type="button" onClick={handleOpenUnlock} className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold whitespace-nowrap transition">
                     Admin Unlock
                   </button>
                 )}
@@ -4100,26 +4240,177 @@
                       Sign in with your registered work email to view your own monthly Maker &amp; Checker schedule, exact shift dates, holidays, and leave requests privately.
                     </p>
 
-                    {/* Generic Sample Week Color Preview (No private agent names) */}
-                    <div className={`rounded-3xl border p-4 shadow-sm backdrop-blur-sm ${isDark ? 'bg-slate-900/75 border-slate-800' : 'bg-white/80 border-slate-200'}`}>
-                      <div className="text-[10px] font-extrabold uppercase tracking-[0.2em] opacity-60 mb-2.5">Shift Color Preview</div>
-                      <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 text-center">
-                        {[
-                          { d: 'MON', l: 'Maker', c: isDark ? SHIFT_META.M.badgeDark : SHIFT_META.M.badgeLight },
-                          { d: 'TUE', l: 'Checker', c: isDark ? SHIFT_META.C.badgeDark : SHIFT_META.C.badgeLight },
-                          { d: 'WED', l: 'Maker', c: isDark ? SHIFT_META.M.badgeDark : SHIFT_META.M.badgeLight },
-                          { d: 'THU', l: 'PL', c: isDark ? SHIFT_META.PL.badgeDark : SHIFT_META.PL.badgeLight },
-                          { d: 'FRI', l: 'SL', c: isDark ? SHIFT_META.SL.badgeDark : SHIFT_META.SL.badgeLight },
-                          { d: 'SAT', l: 'WO', c: isDark ? SHIFT_META.WO.badgeDark : SHIFT_META.WO.badgeLight },
-                          { d: 'SUN', l: 'OH', c: isDark ? SHIFT_META.OH.badgeDark : SHIFT_META.OH.badgeLight }
-                        ].map((s) => (
-                          <div key={s.d} className={`rounded-2xl border p-2 ${s.c}`}>
-                            <div className="text-[9px] font-extrabold opacity-75">{s.d}</div>
-                            <div className="text-xs font-extrabold mt-0.5">{s.l}</div>
+                    {/* Live Daily Roster Breakdown (Individual agents for Maker, Checker, SL, PL & WO on a daily basis only) */}
+                    {(() => {
+                      const hdHol = holidaysMap[homeDailyIso];
+                      const hdDt = parseIsoUtc(homeDailyIso);
+                      const isHdToday = homeDailyIso === istNow.iso;
+                      const primaryRows = [
+                        {
+                          id: 'maker',
+                          label: 'Maker',
+                          agentsList: homeDailyGroups.maker,
+                          rowCls: isDark ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-emerald-50/90 border-emerald-200',
+                          dotCls: 'bg-emerald-500',
+                          textCls: isDark ? 'text-emerald-200' : 'text-emerald-900',
+                          countCls: isDark ? 'bg-emerald-500/25 text-emerald-200' : 'bg-emerald-200/80 text-emerald-950',
+                          chipCls: isDark ? 'bg-slate-900/80 border-emerald-500/35 text-emerald-100' : 'bg-white border-emerald-200 text-emerald-950'
+                        },
+                        {
+                          id: 'checker',
+                          label: 'Checker',
+                          agentsList: homeDailyGroups.checker,
+                          rowCls: isDark ? 'bg-amber-500/10 border-amber-500/30' : 'bg-amber-50/95 border-amber-200',
+                          dotCls: 'bg-amber-500',
+                          textCls: isDark ? 'text-amber-200' : 'text-amber-900',
+                          countCls: isDark ? 'bg-amber-500/25 text-amber-200' : 'bg-amber-200/80 text-amber-950',
+                          chipCls: isDark ? 'bg-slate-900/80 border-amber-500/35 text-amber-100' : 'bg-white border-amber-200 text-amber-950'
+                        },
+                        {
+                          id: 'sl',
+                          label: 'SL',
+                          sub: 'Sick',
+                          agentsList: homeDailyGroups.sl,
+                          rowCls: isDark ? 'bg-red-500/10 border-red-500/35' : 'bg-red-50/95 border-red-200',
+                          dotCls: 'bg-red-500',
+                          textCls: isDark ? 'text-red-200' : 'text-red-800',
+                          countCls: isDark ? 'bg-red-500/25 text-red-200' : 'bg-red-200/80 text-red-900',
+                          chipCls: isDark ? 'bg-slate-900/80 border-red-500/40 text-red-100' : 'bg-white border-red-200 text-red-900'
+                        },
+                        {
+                          id: 'pl',
+                          label: 'PL',
+                          sub: 'Privilege',
+                          agentsList: homeDailyGroups.pl,
+                          rowCls: isDark ? 'bg-yellow-400/10 border-yellow-400/35' : 'bg-yellow-50 border-yellow-300',
+                          dotCls: 'bg-yellow-500',
+                          textCls: isDark ? 'text-yellow-200' : 'text-yellow-950',
+                          countCls: isDark ? 'bg-yellow-400/25 text-yellow-100' : 'bg-yellow-200 text-yellow-950',
+                          chipCls: isDark ? 'bg-slate-900/80 border-yellow-400/40 text-yellow-100' : 'bg-white border-yellow-300 text-yellow-950'
+                        },
+                        {
+                          id: 'wo',
+                          label: 'WO',
+                          sub: 'Week Off',
+                          agentsList: homeDailyGroups.wo,
+                          rowCls: isDark ? 'bg-slate-800/70 border-slate-700' : 'bg-slate-50 border-slate-200',
+                          dotCls: 'bg-slate-500',
+                          textCls: isDark ? 'text-slate-200' : 'text-slate-800',
+                          countCls: isDark ? 'bg-slate-700 text-slate-100' : 'bg-slate-200 text-slate-800',
+                          chipCls: isDark ? 'bg-slate-900/80 border-slate-600 text-slate-100' : 'bg-white border-slate-200 text-slate-800'
+                        }
+                      ];
+                      const extraRows = [
+                        { id: 'oh', label: 'OH', agentsList: homeDailyGroups.oh, rowCls: isDark ? 'bg-fuchsia-500/10 border-fuchsia-500/30' : 'bg-fuchsia-50 border-fuchsia-200', dotCls: 'bg-fuchsia-500', textCls: isDark ? 'text-fuchsia-200' : 'text-fuchsia-900', countCls: isDark ? 'bg-fuchsia-500/25 text-fuchsia-200' : 'bg-fuchsia-200/80 text-fuchsia-950', chipCls: isDark ? 'bg-slate-900/80 border-fuchsia-500/35 text-fuchsia-100' : 'bg-white border-fuchsia-200 text-fuchsia-950' },
+                        { id: 'mh', label: 'MH', agentsList: homeDailyGroups.mh, rowCls: isDark ? 'bg-purple-500/10 border-purple-500/30' : 'bg-purple-50 border-purple-200', dotCls: 'bg-purple-500', textCls: isDark ? 'text-purple-200' : 'text-purple-900', countCls: isDark ? 'bg-purple-500/25 text-purple-200' : 'bg-purple-200/80 text-purple-950', chipCls: isDark ? 'bg-slate-900/80 border-purple-500/35 text-purple-100' : 'bg-white border-purple-200 text-purple-950' },
+                        { id: 'tr', label: 'TR', agentsList: homeDailyGroups.tr, rowCls: isDark ? 'bg-sky-500/10 border-sky-500/30' : 'bg-sky-50 border-sky-200', dotCls: 'bg-sky-500', textCls: isDark ? 'text-sky-200' : 'text-sky-900', countCls: isDark ? 'bg-sky-500/25 text-sky-200' : 'bg-sky-200/80 text-sky-950', chipCls: isDark ? 'bg-slate-900/80 border-sky-500/35 text-sky-100' : 'bg-white border-sky-200 text-sky-950' },
+                        { id: 'hd', label: 'HD', agentsList: homeDailyGroups.hd, rowCls: isDark ? 'bg-orange-500/10 border-orange-500/30' : 'bg-orange-50 border-orange-200', dotCls: 'bg-orange-500', textCls: isDark ? 'text-orange-200' : 'text-orange-900', countCls: isDark ? 'bg-orange-500/25 text-orange-200' : 'bg-orange-200/80 text-orange-950', chipCls: isDark ? 'bg-slate-900/80 border-orange-500/35 text-orange-100' : 'bg-white border-orange-200 text-orange-950' }
+                      ].filter((r) => r.agentsList.length > 0);
+                      const allDisplayRows = primaryRows.concat(extraRows);
+                      const totalAssigned = allDisplayRows.reduce((s, r) => s + r.agentsList.length, 0);
+
+                      return (
+                        <div className={`rounded-3xl border p-4 sm:p-5 space-y-3 shadow-sm backdrop-blur-sm ${isDark ? 'bg-slate-900/80 border-slate-800' : 'bg-white/90 border-slate-200'}`}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-indigo-500">Daily Roster</span>
+                                <span className="text-xs font-extrabold tabular-nums">
+                                  {DAY_SHORT[hdDt.getUTCDay()]} · {formatIsoToDmy(homeDailyIso)}
+                                </span>
+                                {isHdToday && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-indigo-600 text-white text-[8px] font-extrabold tracking-wide">TODAY</span>
+                                )}
+                                {hdHol && (
+                                  <span className={`px-1.5 py-0.5 rounded-md border text-[9px] font-extrabold ${
+                                    hdHol.type === 'OH'
+                                      ? (isDark ? 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-500/40' : 'bg-fuchsia-100 text-fuchsia-900 border-fuchsia-300')
+                                      : (isDark ? 'bg-purple-500/20 text-purple-200 border-purple-500/40' : 'bg-purple-100 text-purple-900 border-purple-300')
+                                  }`}>
+                                    {hdHol.type} · {hdHol.name}
+                                  </span>
+                                )}
+                              </div>
+                              <p className={`text-[11px] mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                Daily basis only — Maker, Checker, SL, PL &amp; WO by agent. Sign in for your full monthly view.
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                aria-label="Previous day"
+                                onClick={() => setHomeDailyIso((d) => addDaysIso(d, -1))}
+                                className={`px-2.5 py-1 rounded-lg border text-xs font-bold transition ${btnSec}`}
+                              >
+                                ←
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setHomeDailyIso(istNow.iso)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition ${
+                                  isHdToday ? 'bg-indigo-600 text-white' : `border ${btnSec}`
+                                }`}
+                              >
+                                Today
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Next day"
+                                onClick={() => setHomeDailyIso((d) => addDaysIso(d, 1))}
+                                className={`px-2.5 py-1 rounded-lg border text-xs font-bold transition ${btnSec}`}
+                              >
+                                →
+                              </button>
+                              <input
+                                type="date"
+                                aria-label="Choose date for daily roster"
+                                value={homeDailyIso}
+                                onChange={(e) => { if (e.target.value) setHomeDailyIso(e.target.value); }}
+                                className={`px-2 py-1 rounded-lg border text-[11px] font-bold ${inputCls}`}
+                              />
+                            </div>
                           </div>
-                        ))}
-                      </div>
-                    </div>
+
+                          <div className="space-y-2">
+                            {allDisplayRows.map((row) => (
+                              <div key={row.id} className={`rounded-2xl border px-3 py-2 flex flex-col sm:flex-row sm:items-center gap-2 ${row.rowCls}`}>
+                                <div className="flex items-center justify-between sm:justify-start gap-2 sm:w-32 shrink-0">
+                                  <div className={`inline-flex items-center gap-1.5 text-xs font-extrabold ${row.textCls}`}>
+                                    <span className={`w-2 h-2 rounded-full shrink-0 ${row.dotCls}`} />
+                                    <span>{row.label}</span>
+                                    {row.sub && <span className="text-[10px] font-semibold opacity-70">{row.sub}</span>}
+                                  </div>
+                                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums ${row.countCls}`}>
+                                    {row.agentsList.length}
+                                  </span>
+                                </div>
+                                <div className="flex-1 flex flex-wrap items-center gap-1.5 min-w-0">
+                                  {row.agentsList.length === 0 ? (
+                                    <span className={`text-[11px] italic opacity-55 ${row.textCls}`}>None</span>
+                                  ) : (
+                                    row.agentsList.map((ag) => (
+                                      <span
+                                        key={getAgentKey(ag)}
+                                        className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-0.5 rounded-full border text-[11px] font-bold shadow-sm max-w-full ${row.chipCls}`}
+                                      >
+                                        <MemberAvatar name={ag.empName} seed={getAgentKey(ag)} sizeCls="w-5 h-5 text-[8px]" />
+                                        <span className="truncate">{ag.empName}</span>
+                                      </span>
+                                    ))
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {totalAssigned === 0 && (
+                            <div className={`text-center text-[11px] font-semibold py-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                              No shifts scheduled for {formatIsoToDmy(homeDailyIso)} yet.
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                       {[
@@ -5604,13 +5895,23 @@
           {showMembersModal && (
             <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowMembersModal(false)}>
               <div onClick={(e) => e.stopPropagation()} className={`max-w-3xl w-full max-h-[88vh] overflow-y-auto rounded-3xl border p-6 space-y-4 shadow-2xl ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-lg sm:text-xl font-extrabold">Team &amp; Admins ({agents.length})</h3>
                     <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Each agent signs in using their registered email below to see only their own data.</p>
                   </div>
-                  <button type="button" onClick={() => setShowMembersModal(false)} className={`px-3 py-1 rounded-xl border text-xs font-bold ${btnSec}`}>Close</button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button type="button" onClick={handleRestoreDefaultEmails} className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold">Auto-Fill Missing Emails</button>
+                    <button type="button" onClick={handleCopyTeamShareLink} className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${btnSec}`}>Copy Team Link</button>
+                    <button type="button" onClick={() => setShowMembersModal(false)} className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${btnSec}`}>Close</button>
+                  </div>
                 </div>
+
+                {rosterAgents.some((a) => !a.email) && (
+                  <div className={`rounded-2xl border px-3.5 py-2.5 text-xs font-semibold ${isDark ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+                    <strong>{rosterAgents.filter((a) => !a.email).length}</strong> roster agent(s) are missing an email and won’t be able to sign in yet. Click <strong>Auto-Fill Missing Emails</strong> or type their emails below.
+                  </div>
+                )}
 
                 <form onSubmit={handleAddMember} className={`rounded-2xl border p-3.5 grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs items-end ${isDark ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                   <label className="sm:col-span-2 space-y-1">
@@ -5746,6 +6047,9 @@
 
                 {dataModalTab === 'paste' && (
                   <div className="space-y-3 text-xs">
+                    <div className={`rounded-2xl border px-3.5 py-2.5 text-[11px] font-medium ${isDark ? 'bg-sky-500/10 border-sky-500/30 text-sky-200' : 'bg-sky-50 border-sky-200 text-sky-900'}`}>
+                      Pasted shifts are saved in <strong>this browser only</strong>. For teammates on other devices to see updates automatically, connect a <strong>published Google Sheet CSV</strong> under <strong>Google Sheet Sync</strong> and share the <strong>Team Link</strong>.
+                    </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <select value={pasteDateOrder} onChange={(e) => setPasteDateOrder(e.target.value)} className={`px-2.5 py-1.5 rounded-xl border font-bold ${inputCls}`}>
                         <option value="AUTO">Date Order: Auto</option>
@@ -5790,13 +6094,19 @@
 
                 {dataModalTab === 'sheet' && (
                   <div className="space-y-3 text-xs">
+                    <div className={`rounded-2xl border px-3.5 py-2.5 text-[11px] leading-relaxed ${isDark ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-200' : 'bg-indigo-50 border-indigo-200 text-indigo-900'}`}>
+                      <strong>Live sync for your whole team:</strong> In Google Sheets click <strong>File → Share → Publish to web → CSV</strong>, paste that link below, click <strong>Sync Sheet Now</strong>, then click <strong>Copy Team Share Link</strong> and send it to your team. Every teammate’s browser will automatically pull the latest roster on load.
+                    </div>
                     <label className="block space-y-1">
                       <span className="font-bold">Google Sheet URL (Published CSV or Share Link)</span>
-                      <input type="url" value={sheetUrl} onChange={(e) => setSheetUrl(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/..." className={`w-full px-3 py-2.5 rounded-xl border ${inputCls}`} />
+                      <input type="url" value={sheetUrl} onChange={(e) => setSheetUrl(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/.../pub?output=csv" className={`w-full px-3 py-2.5 rounded-xl border ${inputCls}`} />
                     </label>
                     <div className="flex flex-wrap gap-2">
                       <button type="button" disabled={isSyncing} onClick={() => handleSyncSheet()} className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-extrabold">
                         {isSyncing ? 'Syncing…' : 'Sync Sheet Now'}
+                      </button>
+                      <button type="button" onClick={handleCopyTeamShareLink} className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold">
+                        Copy Team Share Link
                       </button>
                       <button type="button" onClick={() => setAutoSync((v) => !v)} className={`px-3 py-2 rounded-xl border font-bold ${autoSync ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-600 dark:text-emerald-300' : btnSec}`}>
                         5-Min Sync: {autoSync ? 'ON' : 'OFF'}
