@@ -2184,6 +2184,20 @@
                     Remove
                   </button>
                 )}
+                {onRemoveWeek && confirmRemove && (
+                  <div className="inline-flex items-center gap-1.5">
+                    <button type="button" onClick={() => { setConfirmRemove(false); onRemoveWeek(); }} className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold transition">
+                      Confirm Clear
+                    </button>
+                    <button type="button" onClick={() => setConfirmRemove(false)} className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition ${isDark ? 'border-slate-700 text-slate-300' : 'border-slate-300 text-slate-700'}`}>
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className={`px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 ${isDark ? 'border-slate-800/80 bg-slate-900/50' : 'border-slate-100 bg-slate-50/70'}`}>
             <ShiftCodeGuide isDark={isDark} />
             {isAdmin && (
@@ -2192,10 +2206,6 @@
                 <span>Editor Mode · Click any shift pill to edit</span>
               </span>
             )}
-          </div>
-
-          <div className={`px-5 py-2.5 border-b ${isDark ? 'border-slate-800/80 bg-slate-900/50' : 'border-slate-100 bg-slate-50/70'}`}>
-            <ShiftCodeGuide isDark={isDark} />
           </div>
 
           <div className="overflow-x-auto nice-scroll">
@@ -3289,6 +3299,12 @@
           return Boolean(s && /^https?:\/\//i.test(s));
         } catch (e) { return false; }
       })());
+      const [logoModalOpen, setLogoModalOpen] = useState(false);
+      const [logoUrlDraft, setLogoUrlDraft] = useState('');
+      const [showRequestModal, setShowRequestModal] = useState(false);
+      const [reqType, setReqType] = useState('SL');
+      const [reqFromIso, setReqFromIso] = useState(istNow.iso);
+      const [reqToIso, setReqToIso] = useState(istNow.iso);
       const [reqSwapWithKey, setReqSwapWithKey] = useState('');
       const [reqReason, setReqReason] = useState('');
       const [reqFilter, setReqFilter] = useState('ALL');
@@ -3552,6 +3568,23 @@
 
       useEffect(() => {
         if (!autoSync || !sheetUrl.trim()) return;
+        const id = setInterval(() => {
+          handleSyncSheet({ silent: true });
+        }, 5 * 60 * 1000);
+        return () => clearInterval(id);
+      }, [autoSync, sheetUrl, handleSyncSheet]);
+
+      // Live IST clock + automatic day rollover across all views
+      useEffect(() => {
+        const id = setInterval(() => {
+          const next = getIstDateParts(new Date());
+          setIstNow(next);
+          if (next.iso !== lastKnownIsoRef.current) {
+            const oldIso = lastKnownIsoRef.current;
+            lastKnownIsoRef.current = next.iso;
+            setHomeDailyIso((prev) => prev === oldIso ? next.iso : prev);
+            setBriefingDateIso((prev) => prev === oldIso ? next.iso : prev);
+            setOverviewWeekStartIso((prev) => prev === getMondayIso(oldIso) ? getMondayIso(next.iso) : prev);
             setRosterWeekStartIso((prev) => prev === getMondayIso(oldIso) ? getMondayIso(next.iso) : prev);
             setOverviewMonthIso((prev) => prev === oldIso.slice(0, 7) ? next.iso.slice(0, 7) : prev);
             setSelectedMonthIso((prev) => prev === oldIso.slice(0, 7) ? next.iso.slice(0, 7) : prev);
@@ -6641,16 +6674,164 @@
           )}
 
           {/* 8. Holiday Schedule Agents Modal */}
-          {activeHolidayModal && (
-            <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setActiveHolidayModal(null)}>
-              <div onClick={(e) => e.stopPropagation()} className={`max-w-xl w-full max-h-[90vh] overflow-y-auto nice-scroll rounded-3xl border p-5 sm:p-6 space-y-4 shadow-2xl ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
-                <div className="flex items-start justify-between gap-2">
+          {activeHolidayModal && (() => {
+            const holCode = activeHolidayModal.type === 'OH' ? 'OH' : 'MH';
+            const holDt = parseIsoUtc(activeHolidayModal.iso);
+            const draftCounts = { maker: 0, checker: 0, hol: 0, wo: 0 };
+            rosterAgents.forEach((a) => {
+              const c = String(holDraftAssignments[getAgentKey(a)] || '').toUpperCase();
+              if (c === 'M' || c === 'P') draftCounts.maker++;
+              else if (c === 'C') draftCounts.checker++;
+              else if (c === 'MH' || c === 'OH') draftCounts.hol++;
+              else if (c === 'WO') draftCounts.wo++;
+            });
+            return (
+              <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setActiveHolidayModal(null)}>
+                <div onClick={(e) => e.stopPropagation()} className={`max-w-xl w-full max-h-[90vh] overflow-y-auto nice-scroll rounded-3xl border p-5 sm:p-6 space-y-4 shadow-2xl ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className={`inline-flex px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${
+                        activeHolidayModal.type === 'OH'
+                          ? 'bg-fuchsia-500/20 text-fuchsia-600 dark:text-fuchsia-300 border-fuchsia-400/50'
+                          : 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border-purple-400/50'
+                      }`}>
+                        {activeHolidayModal.type === 'OH' ? 'Optional Holiday (OH)' : 'Mandatory Holiday (MH)'}
+                      </span>
+                      <h3 className="text-lg sm:text-xl font-extrabold mt-1.5">{activeHolidayModal.name}</h3>
+                      <p className="text-xs opacity-70 tabular-nums">{DAY_SHORT[holDt.getUTCDay()]}, {formatIsoToDmy(activeHolidayModal.iso)} · Assign working staff or holiday off.</p>
+                    </div>
+                    <button type="button" onClick={() => setActiveHolidayModal(null)} className={`px-3 py-1 rounded-xl border text-xs font-bold shrink-0 ${btnSec}`}>Close</button>
+                  </div>
+
+                  {/* Quick auto-staffing controls */}
+                  <div className={`rounded-2xl border p-3 flex flex-wrap items-center gap-2 text-xs ${isDark ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                    <span className="font-extrabold">Quick Staff:</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={rosterAgents.length}
+                      value={holAutoStaffHc}
+                      onChange={(e) => setHolAutoStaffHc(Math.max(0, Math.min(rosterAgents.length, Number(e.target.value) || 0)))}
+                      className={`w-14 px-2 py-1 rounded-lg border text-center font-extrabold ${inputCls}`}
+                    />
+                    <button type="button" onClick={() => handleApplyHolAutoStaff(holAutoStaffHc)} className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold">
+                      Auto-Staff Working
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allMap = {};
+                        rosterAgents.forEach((a) => { allMap[getAgentKey(a)] = holCode; });
+                        setHolDraftAssignments(allMap);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-xl border font-bold ${btnSec}`}
+                    >
+                      All → {holCode}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allMap = {};
+                        rosterAgents.forEach((a) => { allMap[getAgentKey(a)] = 'WO'; });
+                        setHolDraftAssignments(allMap);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-xl border font-bold ${btnSec}`}
+                    >
+                      All → WO
+                    </button>
+                  </div>
+
+                  {/* Per-agent shift assignment list */}
+                  <div className="space-y-2">
+                    {rosterAgents.map((a) => {
+                      const k = getAgentKey(a);
+                      const val = String(holDraftAssignments[k] || '').toUpperCase();
+                      const meta = getShiftMeta(val);
+                      const badgeCls = meta ? (isDark ? meta.badgeDark : meta.badgeLight) : inputCls;
+                      return (
+                        <div key={k} className={`rounded-2xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${isDark ? 'bg-slate-950/40 border-slate-800' : 'bg-white border-slate-200'}`}>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <MemberAvatar name={a.empName} seed={k} sizeCls="w-8 h-8 text-[10px]" />
+                            <div className="min-w-0">
+                              <div className="font-extrabold truncate">{a.empName}</div>
+                              <div className="text-[10px] opacity-60">{a.empId}</div>
+                            </div>
+                          </div>
+                          <select
+                            aria-label={`Assign ${a.empName} on ${activeHolidayModal.name}`}
+                            value={val}
+                            onChange={(e) => setHolDraftAssignments((prev) => ({ ...prev, [k]: e.target.value }))}
+                            className={`px-2.5 py-1.5 rounded-xl border text-xs font-extrabold ${badgeCls}`}
+                          >
+                            {SHIFT_CODES_ORDER.map((sc) => (
+                              <option key={sc} value={sc}>{sc} — {SHIFT_META[sc].shortLabel}</option>
+                            ))}
+                            <option value="">— Blank</option>
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className={`rounded-2xl border px-3.5 py-2 flex flex-wrap items-center gap-3 text-[11px] font-extrabold ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                    <span className="text-indigo-500">Working HC: {draftCounts.maker + draftCounts.checker}</span>
+                    <span className="text-emerald-600 dark:text-emerald-300">M: {draftCounts.maker}</span>
+                    <span className="text-amber-600 dark:text-amber-300">C: {draftCounts.checker}</span>
+                    <span className="text-purple-600 dark:text-purple-300">{holCode}: {draftCounts.hol}</span>
+                    <span>WO: {draftCounts.wo}</span>
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button type="button" onClick={() => setActiveHolidayModal(null)} className={`px-4 py-2 rounded-xl border text-xs font-bold ${btnSec}`}>Cancel</button>
+                    <button type="button" onClick={handleSaveHolidaySchedule} className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-extrabold">Save Holiday Schedule</button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* 9. Publish to Team (GitHub Pages) Modal */}
+          {showPublishModal && (() => {
+            const totalCellsCount = Object.values(cells || {}).reduce((acc, m) => acc + (m ? Object.keys(m).length : 0), 0);
+            return (
+              <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => { setConfirmCacheReset(false); setShowPublishModal(false); }}>
+                <div onClick={(e) => e.stopPropagation()} className={`max-w-lg w-full max-h-[90vh] overflow-y-auto nice-scroll rounded-3xl border p-5 sm:p-6 space-y-4 shadow-2xl ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="inline-flex px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/35 text-indigo-600 dark:text-indigo-300 text-[10px] font-extrabold uppercase">GitHub Pages Sync</span>
+                      <h3 className="text-lg sm:text-xl font-extrabold mt-1">Publish Roster to Team</h3>
+                      <p className="text-xs opacity-70 mt-0.5">Embed your exact roster, emails, and holidays into <strong>index.html</strong> so every teammate sees the same data.</p>
+                    </div>
                     <button type="button" onClick={() => { setConfirmCacheReset(false); setShowPublishModal(false); }} className={`px-3 py-1 rounded-xl border text-xs font-bold shrink-0 ${btnSec}`}>Close</button>
                   </div>
-{
-                      activeHolidayModal.type === 'OH' ? 'bg-fuchsia-500/20 text-fuchsia-600 dark:text-fuchsia-300 border-fuchsia-400/50' : 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border-purple-400/50'
-                    }`}>
-                      {activeHolidayModal.type === 'OH' ? 'Optional Holiday (OH)' : 'Mandatory Holiday (MH)'}
+
+                  <div className={`rounded-2xl border p-3.5 grid grid-cols-3 gap-2 text-center text-xs ${isDark ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                    <div>
+                      <div className="text-[10px] font-bold opacity-65">Roster Agents</div>
+                      <div className="text-lg font-extrabold text-indigo-500 tabular-nums">{rosterAgents.length}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold opacity-65">Shift Cells</div>
+                      <div className="text-lg font-extrabold text-emerald-500 tabular-nums">{totalCellsCount}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold opacity-65">Holidays</div>
+                      <div className="text-lg font-extrabold text-purple-500 tabular-nums">{holidays.length}</div>
+                    </div>
+                  </div>
+
+                  <ol className={`rounded-2xl border p-3.5 space-y-1.5 text-[11px] list-decimal list-inside ${isDark ? 'bg-slate-950/40 border-slate-800 text-slate-300' : 'bg-indigo-50/60 border-indigo-200/80 text-slate-700'}`}>
+                    <li>Click <strong>Download Updated index.html</strong> below (from your live site).</li>
+                    <li>Rename it to exact <strong>index.html</strong> if your computer adds <strong>(1)</strong>.</li>
+                    <li>On GitHub, replace <strong>index.html</strong> (NOT README.md) and click <strong>Commit changes</strong>.</li>
+                  </ol>
+
+                  {publishError && (
+                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                      {publishError}
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
                       type="button"
