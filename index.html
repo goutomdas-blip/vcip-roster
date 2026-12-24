@@ -1291,14 +1291,18 @@
       const cleaned = String(raw || '').replace(/\u00a0/g, ' ').replace(/\n+/g, ' ').trim();
       if (!cleaned) return '';
       const yrFallback = Number(defaultYear) || 2026;
+      const monMap = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 
       // YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD
       let m = /\b(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})\b/.exec(cleaned);
-      if (m) return `${m[1]}-${pad2(m[2])}-${pad2(m[3])}`;
+      if (m) {
+        const mo = Number(m[2]);
+        const d = Number(m[3]);
+        if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) return `${m[1]}-${pad2(mo)}-${pad2(d)}`;
+      }
 
       // DD-MMM-YYYY / DD MMM YYYY / DD-MMM
-      // Numeric DD/MM/YYYY, MM/DD/YYYY, DD.MM.YYYY, DD/MM/YY, DD/MM
-      m = /\b(\d{1,2})[\/\-\.](\d{1,2})(?:[\/\-\.](\d{2,4}))?\b/.exec(cleaned);
+      m = /\b(\d{1,2})[\s\-\/,]+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-\/,']*(\d{2,4})?\b/i.exec(cleaned);
       if (m) {
         const yRaw = m[3] ? (m[3].length === 2 ? `20${m[3]}` : m[3]) : String(yrFallback);
         const mo = monMap[m[2].slice(0, 3).toLowerCase()];
@@ -1315,8 +1319,8 @@
         if (mo && d >= 1 && d <= 31) return `${yRaw}-${pad2(mo)}-${pad2(d)}`;
       }
 
-      // Numeric DD/MM/YYYY, MM/DD/YYYY, DD/MM/YY, DD/MM
-      m = /\b(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?\b/.exec(cleaned);
+      // Numeric DD/MM/YYYY, MM/DD/YYYY, DD.MM.YYYY, DD/MM/YY, DD/MM
+      m = /\b(\d{1,2})[\/\-\.](\d{1,2})(?:[\/\-\.](\d{2,4}))?\b/.exec(cleaned);
       if (m) {
         const a = Number(m[1]);
         const b = Number(m[2]);
@@ -3122,7 +3126,22 @@
       // Live Spreadsheet Paste Preview
       const pastePreview = useMemo(() => {
         if (!pasteRawText.trim()) return null;
-        return parseSpreadsheetText(pasteRawText, agents, pasteDateOrder, selectedYear);
+        try {
+          return parseSpreadsheetText(pasteRawText, agents, pasteDateOrder, selectedYear);
+        } catch (err) {
+          return {
+            format: 'Error',
+            matchedCells: 0,
+            updates: {},
+            emails: {},
+            dates: [],
+            matchedAgents: [],
+            skippedOffRoster: [],
+            unmatchedAgents: [],
+            unrecognizedCodes: [],
+            warnings: [`Could not parse pasted text: ${err && err.message ? err.message : 'Invalid format'}`]
+          };
+        }
       }, [pasteRawText, agents, pasteDateOrder, selectedYear]);
 
       // Live Auto-Plan Date Bounds & Draft Analytics
