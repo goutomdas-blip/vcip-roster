@@ -32,7 +32,130 @@
   <script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
 
   <!-- Published Team Roster Snapshot (updated automatically via Admin -> Publish to Team) -->
-  <script id="vcip-published-snapshot">window.__VCIP_SNAPSHOT__ = null;</script>
+  <script id="vcip-published-snapshot">
+    (function () {
+      function addDays(iso, n) {
+        var p = iso.split('-');
+        var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n));
+        return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+      }
+      function put(target, startIso, str) {
+        var arr = str.trim().split(/\s+/);
+        for (var i = 0; i < arr.length; i++) {
+          var t = arr[i];
+          if (t && t !== '-' && t !== '_') target[addDays(startIso, i)] = t;
+        }
+      }
+      var cells = {
+        RZP8163: {}, RZP8221: {}, RZP8217: {}, RZP8730: {},
+        RZP8790: {}, RZP8787: {}, RZP8800: {}
+      };
+      // RZP8163 — Neelam Kumari (08-Dec-2025 to 26-Jul-2026)
+      put(cells.RZP8163, '2025-12-08', [
+        'P P P P P WO WO', 'P P P P P WO WO', 'P P P MH P WO WO', 'P P P MH PL WO WO',
+        'PL P P P P WO WO', 'P P P P WO WO P', 'P P P P WO WO P', 'MH P P P P WO WO',
+        'P P P P P WO WO', 'P P P P P WO WO', 'P P P WO WO P P', 'P P P WO WO P P',
+        'P P MH P P WO WO', 'P P P P P WO WO', 'P P P MH PL WO WO', 'WO P P P P P WO',
+        'WO P P P P P WO', 'P P P P P WO WO', 'WO P P P P P WO', 'P P P P P WO WO',
+        'P P P P MH WO WO', 'P P P P P WO WO', 'PL PL PL PL PL WO WO', 'PL PL PL PL PL WO WO',
+        'PL PL WO WO P P P', 'P P P WO WO P P', 'P P P P P WO WO', 'P P WO WO P P P',
+        'P P P P WO WO P', 'PL P P P P WO WO', 'P P P P P WO WO', 'WO P P P P P WO',
+        'P P P P WO WO P'
+      ].join(' '));
+      // RZP8163 — Neelam Kumari (27-Jul-2026 to 03-Jan-2027)
+      put(cells.RZP8163, '2026-07-27', [
+        'M M M C C WO WO', 'M M WO WO C M C', 'M WO C C M MH WO', 'PL M C M C WO WO',
+        'WO M C M OH WO M', 'M C M M OH WO WO', 'M C WO WO M M C', 'MH M C M C WO WO',
+        'PL PL PL C M WO WO', 'C WO WO C MH M M', 'M C M M C WO WO', 'M C M WO WO C M',
+        'M M MH C M WO WO', 'C M M WO WO M C', 'M C M C M WO WO', 'MH WO C M M M WO',
+        'WO C M M C M WO', 'M M M C M WO WO', 'PL PL PL PL PL WO WO', 'PL PL PL PL PL WO WO',
+        'WO WO SL SL SL SL SL', 'C C C WO MH WO C', 'C C C C MH WO WO'
+      ].join(' '));
+      // RZP8221 — Shivani J (22-Dec-2025 to 26-Jul-2026)
+      put(cells.RZP8221, '2025-12-22', [
+        'TR TR TR MH TR WO WO', 'TR P P MH P WO WO', 'P P P P WO P WO', 'P P P P P WO WO',
+        'P P P WO WO P P', 'MH WO WO P P P P', 'P P WO WO P P P', 'P P PL WO WO P P',
+        'P P P P P WO WO', 'P P P P P WO WO', 'P P MH P P WO WO', 'WO WO P P P P P',
+        'WO WO P P P P P', 'P P WO WO P P P', 'P P P P P WO WO', 'P P P P P WO WO',
+        'P P WO WO P P P', 'P WO WO P P P P', 'P P P P MH WO WO', 'PL PL PL PL PL WO WO',
+        'P P P WO WO P P', 'P P P P P WO WO', 'P P P WO P P WO', 'WO WO P P P P P',
+        'P P WO WO P P P', 'P P P P P WO WO', 'P P P WO WO P P', 'P P WO WO P P P',
+        'P P P P P WO WO', 'P P P P P WO WO', 'P P P P P WO WO'
+      ].join(' '));
+      // RZP8221 — Shivani J (27-Jul-2026 to 03-Jan-2027)
+      put(cells.RZP8221, '2026-07-27', [
+        'M M C WO WO M C', 'M M C C M WO WO', 'M C WO WO C MH M', 'M WO WO M C M C',
+        'M C WO WO OH M M', 'C M C M M WO WO', 'C M C WO WO M M', 'MH C C M M WO WO',
+        'C M M PL PL WO WO', 'M C M C MH WO WO', 'M C WO WO M C M', 'M C M WO WO M C',
+        'C OH M M M WO WO', 'M C C M WO WO M', 'WO C M M C M WO', 'MH M C M M WO WO',
+        'M M C M WO WO C', 'M C M M WO WO C', 'WO WO C M M M M', 'WO C M SL M M WO',
+        'C M C M C WO WO', 'C M WO WO MH C M', 'C M C M MH WO WO'
+      ].join(' '));
+      // RZP8217 — Goutom Das (22-Dec-2025 to 26-Jul-2026)
+      put(cells.RZP8217, '2025-12-22', [
+        'TR TR TR MH TR WO WO', 'TR P P MH P WO WO', 'P P P P P WO WO', 'P WO WO OH P P P',
+        'P WO WO P P P P', 'MH WO P P P P WO', 'WO P P P P P WO', 'WO WO P P P P P',
+        'P WO WO P P P P', 'WO WO P P P P P', 'P WO P P P WO P', 'P WO WO P P P P',
+        'P P P MH P WO WO', 'WO WO P P P P P', 'P P P P WO WO P', 'P WO WO P P P P',
+        'P P P P WO WO PL', 'P P P WO WO P P', 'P WO WO P P P P', 'WO P P P P P WO',
+        'P P P P P WO WO', 'P P WO WO P P P', 'P P P P P WO WO', 'P P P P P WO WO',
+        'WO WO P P P P P', 'PL PL PL PL P WO WO', 'WO P P P P P WO', 'P P P P P WO WO',
+        'P P P WO WO P P', 'P WO WO P P P P', 'P P WO WO P P P'
+      ].join(' '));
+      // RZP8217 — Goutom Das (27-Jul-2026 to 03-Jan-2027; _ keeps blank cell on 09-Sep-2026)
+      put(cells.RZP8217, '2026-07-27', [
+        'C C M M M WO WO', 'C C M WO WO M M', 'M M M C WO MH WO', 'PL PL PL PL PL WO WO',
+        'PL PL PL PL PL WO WO', 'M M WO WO C M C', 'WO M _ M C C WO', 'M C WO WO C M M',
+        'C M M WO WO C M', 'WO WO C M MH C M', 'M M C C M WO WO', 'C WO WO C M M M',
+        'PL M C M M WO WO', 'WO SL M M M C WO', 'C M C M PL WO WO', 'MH WO WO C C M M',
+        'M C WO WO M C M', 'C M WO WO C M M', 'M C M M M WO WO', 'M M M M WO WO C',
+        'M C M SL WO WO C', 'M C M C M WO WO', 'WO M M M C C WO'
+      ].join(' '));
+      // RZP8730 — Parmita Kar (13-Jul-2026 to 26-Jul-2026)
+      put(cells.RZP8730, '2026-07-13', [
+        'TR TR TR TR TR WO WO', 'P P P P P WO WO'
+      ].join(' '));
+      // RZP8730 — Parmita Kar (27-Jul-2026 to 03-Jan-2027)
+      put(cells.RZP8730, '2026-07-27', [
+        'M M M M M WO WO', 'M M M M WO WO M', 'M M M WO WO MH M', 'M M M WO WO M M',
+        'M M M M M WO WO', 'WO M M M M M WO', 'M M M M M WO WO', 'MH M M WO WO M M',
+        'M M M SL WO WO M', 'M M M M MH WO WO', 'WO M M M M M WO', 'M M M M M WO WO',
+        'PL OH MH PL PL WO WO', 'PL PL PL PL PL WO WO', 'M M M WO WO M M', 'MH C M WO WO C M',
+        'WO M M M C WO M', 'C M M C M WO WO', 'M M WO WO M M C', 'M M M WO WO C M',
+        'C M C PL PL WO WO', 'C M C M C WO WO', 'M C M WO MH WO C'
+      ].join(' '));
+      // RZP8790 — Biswamohan Pati (07-Dec-2026 to 03-Jan-2027)
+      put(cells.RZP8790, '2026-12-07', [
+        'M M M WO WO M M', 'M M M M M WO WO', 'WO SL M M M M WO', 'M M WO WO M M M'
+      ].join(' '));
+      // RZP8787 — Anushka Singh (07-Dec-2026 to 03-Jan-2027)
+      put(cells.RZP8787, '2026-12-07', [
+        'M M WO WO M M M', 'M M WO WO M M M', 'WO WO M M MH M M', 'M M M M MH WO WO'
+      ].join(' '));
+      // RZP8800 — Adityaraj Naik (07-Dec-2026 to 03-Jan-2027)
+      put(cells.RZP8800, '2026-12-07', [
+        'M M M M M WO WO', 'M M M WO WO M M', 'M M WO WO MH M M', 'M WO WO M M M M'
+      ].join(' '));
+
+      window.__VCIP_SNAPSHOT__ = {
+        version: 1798096320000,
+        publishedAt: '24/12/2026 12:42 IST',
+        publishedBy: 'Admin',
+        lastSyncStr: 'Published · 24/12/2026 12:42 IST',
+        agents: [
+          { empId: 'RZP6291', empName: 'Abhishek Sharma R', email: 'abhishek.sharma@razorpay.com', isAdmin: true, inRoster: false },
+          { empId: 'RZP8163', empName: 'Neelam Kumari', email: 'neelam.kumari@razorpay.com', isAdmin: false, inRoster: true },
+          { empId: 'RZP8221', empName: 'Shivani J', email: 'shivani.j@razorpay.com', isAdmin: false, inRoster: true },
+          { empId: 'RZP8217', empName: 'Goutom Das', email: 'goutom.das@razorpay.com', isAdmin: true, inRoster: true },
+          { empId: 'RZP8730', empName: 'Parmita Kar', email: 'parmita.kar@razorpay.com', isAdmin: false, inRoster: true },
+          { empId: 'RZP8790', empName: 'Biswamohan Pati', email: 'biswamohan.pati@razorpay.com', isAdmin: false, inRoster: true },
+          { empId: 'RZP8787', empName: 'Anushka Singh', email: 'anushka.singh@razorpay.com', isAdmin: false, inRoster: true },
+          { empId: 'RZP8800', empName: 'Adityaraj Naik', email: 'adityaraj.naik@razorpay.com', isAdmin: false, inRoster: true }
+        ],
+        cells: cells
+      };
+    })();
+  </script>
 
   <!-- Accessible theme styles, aurora backgrounds, rainbow ribbon, and flat shift pills -->
   <style>
@@ -168,8 +291,12 @@
       PLAN_HOLIDAY_MODE: 'vcip_book_plan_holiday_mode_v1',
       PLAN_HOLIDAY_MIN_HC: 'vcip_book_plan_holiday_min_hc_v1',
       SNAPSHOT_VERSION: 'vcip_book_snapshot_version_v1',
-      BUILD_REFRESH: 'vcip_book_build_refresh_20261224_v3'
+      BUILD_REFRESH: 'vcip_book_build_refresh_20261224_v4'
     };
+
+    // Permanently removed Emp IDs & names — stripped from every legacy cache
+    const REMOVED_EMP_IDS = new Set(['RZP8090', 'RZP8248', 'RZP8721']);
+    const REMOVED_EMP_NAMES = new Set(['shashank b n', 'vanshika malhan', 'sinchana h s']);
 
     const DEFAULT_SHARED_PASSCODE = 'VCIP@1234';
     const AVAILABLE_YEARS = [2025, 2026, 2027, 2028];
@@ -602,17 +729,17 @@
     function buildDefaultAgents() {
       return [
         { empId: 'RZP6291', empName: 'Abhishek Sharma R', email: 'abhishek.sharma@razorpay.com', isAdmin: true, inRoster: false },
+        { empId: 'RZP8163', empName: 'Neelam Kumari', email: 'neelam.kumari@razorpay.com', isAdmin: false, inRoster: true },
+        { empId: 'RZP8221', empName: 'Shivani J', email: 'shivani.j@razorpay.com', isAdmin: false, inRoster: true },
         { empId: 'RZP8217', empName: 'Goutom Das', email: 'goutom.das@razorpay.com', isAdmin: true, inRoster: true },
-        { empId: 'RZP8165', empName: 'Neelam Kumari', email: 'neelam.kumari@razorpay.com', isAdmin: false, inRoster: true },
-        { empId: 'RZP8090', empName: 'Shashank B N', email: 'shashank.bn@razorpay.com', isAdmin: false, inRoster: true },
-        { empId: 'RZP8231', empName: 'Shivani J', email: 'shivani.j@razorpay.com', isAdmin: false, inRoster: true },
-        { empId: 'RZP8248', empName: 'Vanshika Malhan', email: 'vanshika.malhan@razorpay.com', isAdmin: false, inRoster: true },
-        { empId: 'RZP8788', empName: 'Parmita Kar', email: 'parmita.kar@razorpay.com', isAdmin: false, inRoster: true },
-        { empId: 'RZP8721', empName: 'Sinchana H S', email: 'sinchana.hs@razorpay.com', isAdmin: false, inRoster: true }
+        { empId: 'RZP8730', empName: 'Parmita Kar', email: 'parmita.kar@razorpay.com', isAdmin: false, inRoster: true },
+        { empId: 'RZP8790', empName: 'Biswamohan Pati', email: 'biswamohan.pati@razorpay.com', isAdmin: false, inRoster: true },
+        { empId: 'RZP8787', empName: 'Anushka Singh', email: 'anushka.singh@razorpay.com', isAdmin: false, inRoster: true },
+        { empId: 'RZP8800', empName: 'Adityaraj Naik', email: 'adityaraj.naik@razorpay.com', isAdmin: false, inRoster: true }
       ];
     }
 
-    // Safely migrates older localStorage records, recovers missing emails, and ensures Admins never disappear
+    // Safely migrates older localStorage records, strips removed agents, recovers missing emails, and ensures Admins never disappear
     function normalizeLoadedAgents(rawList) {
       const defaults = buildDefaultAgents();
       if (!Array.isArray(rawList) || rawList.length === 0) return defaults;
@@ -627,12 +754,14 @@
         if (!rawId && !rawName) return;
         const compactId = rawId.replace(/[^A-Z0-9]/g, '');
         const canonName = canonicalNameForMatch(rawName);
+        if (REMOVED_EMP_IDS.has(rawId) || REMOVED_EMP_IDS.has(compactId) || REMOVED_EMP_NAMES.has(canonName)) return;
+
         const def = (compactId ? defaults.find((d) => d.empId.replace(/[^A-Z0-9]/g, '') === compactId) : null)
           || defaults.find((d) => canonicalNameForMatch(d.empName) === canonName)
-          || (canonName.split(' ')[0] === 'parmita' ? defaults.find((d) => d.empId === 'RZP8788') : null);
+          || (canonName.split(' ')[0] === 'parmita' ? defaults.find((d) => d.empId === 'RZP8730') : null);
 
         const empId = rawId || (def ? def.empId : '');
-        if (!empId || seen.has(empId)) return;
+        if (!empId || REMOVED_EMP_IDS.has(empId) || seen.has(empId)) return;
         seen.add(empId);
 
         const empName = rawName || (def ? def.empName : empId);
@@ -685,7 +814,7 @@
       if (s === 'WO' || s === 'W/O' || s === 'WEEKOFF' || s === 'WEEK OFF' || s === 'OFF' || s === 'WEEK-OFF' || s === 'W.O') return 'WO';
       if (s === 'SL' || s === 'SICK' || s === 'SICK LEAVE' || s === 'SICK LEAVE (SL)') return 'SL';
       if (s === 'PL' || s === 'PRIVILEGE' || s === 'PRIVILEGE LEAVE' || s === 'PRIVILEGE LEAVE (PL)' || s === 'EL' || s === 'CL' || s === 'LEAVE' || s === 'L') return 'PL';
-      if (s === 'TR' || s === 'TRAIN' || s === 'TRAINING' || s === 'KT') return 'TR';
+      if (s === 'TR' || s === 'TRAIN' || s === 'TRAINING' || s === 'KT' || s === 'INDUCTION' || s === 'CERTIFICATION') return 'TR';
       if (s === 'HD' || s === 'HALF' || s === 'HALF DAY' || s === 'HALFDAY') return 'HD';
       if (s === 'MH' || s === 'MANDATORY HOLIDAY' || s === 'HOLIDAY' || s === 'PUBLIC HOLIDAY' || s === 'H') return 'MH';
       if (s === 'OH' || s === 'OPTIONAL HOLIDAY' || s === 'OPT HOL' || s === 'OPT. HOL' || s === 'RH') return 'OH';
@@ -1152,6 +1281,9 @@
     }
 
     function buildDefaultCells(agentsList) {
+      if (typeof window !== 'undefined' && window.__VCIP_SNAPSHOT__ && window.__VCIP_SNAPSHOT__.cells && Object.keys(window.__VCIP_SNAPSHOT__.cells).length > 0) {
+        return JSON.parse(JSON.stringify(window.__VCIP_SNAPSHOT__.cells));
+      }
       const rosterOnly = (agentsList || []).filter((a) => a && a.inRoster !== false);
       const holMap = {};
       BUILTIN_KARNATAKA_HOLIDAYS.forEach((h) => { holMap[h.iso] = h; });
@@ -1207,7 +1339,7 @@
       return [
         {
           id: 'REQ-1001',
-          agentKey: 'RZP8165',
+          agentKey: 'RZP8163',
           agentName: 'Neelam Kumari',
           type: 'PL',
           fromIso: '2026-12-28',
@@ -1622,12 +1754,14 @@
 
         const savedSnapVer = Number(localStorage.getItem(STORAGE_KEYS.SNAPSHOT_VERSION) || 0);
         const snapVer = snap ? Number(snap.version || 0) : 0;
+        const needsBuildUpgrade = !localStorage.getItem(STORAGE_KEYS.BUILD_REFRESH);
 
-        if (snap && Array.isArray(snap.agents) && snap.agents.length > 0 && (forceReset || snapVer > savedSnapVer)) {
+        if (snap && Array.isArray(snap.agents) && snap.agents.length > 0 && (forceReset || needsBuildUpgrade || snapVer > savedSnapVer)) {
           const nextAgents = normalizeLoadedAgents(snap.agents);
           const nextCells = (snap.cells && typeof snap.cells === 'object' && Object.keys(snap.cells).length > 0)
-            ? snap.cells
+            ? JSON.parse(JSON.stringify(snap.cells))
             : buildDefaultCells(nextAgents);
+          REMOVED_EMP_IDS.forEach((id) => { delete nextCells[id]; });
           const nextHolidays = (Array.isArray(snap.holidays) && snap.holidays.length > 0)
             ? normalizeHolidaysList(snap.holidays)
             : buildDefaultHolidays();
@@ -1640,7 +1774,13 @@
           localStorage.setItem(STORAGE_KEYS.LAST_SYNC, String(snap.lastSyncStr || `Published · ${info.publishedAt}`));
           localStorage.setItem(STORAGE_KEYS.SNAPSHOT_VERSION, String(snapVer));
           localStorage.setItem(STORAGE_KEYS.TOPPED_UP, '1');
-          localStorage.setItem(STORAGE_KEYS.BUILD_REFRESH, 'v2');
+          localStorage.setItem(STORAGE_KEYS.BUILD_REFRESH, 'v4');
+
+          const existingReqs = safeParseJson(localStorage.getItem(STORAGE_KEYS.REQUESTS), null);
+          if (Array.isArray(existingReqs)) {
+            const filteredReqs = existingReqs.filter((r) => r && !REMOVED_EMP_IDS.has(String(r.agentKey || '').toUpperCase()));
+            localStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(filteredReqs));
+          }
 
           const savedAgentEmail = normalizeEmail(localStorage.getItem(STORAGE_KEYS.AGENT_SESSION_EMAIL) || '');
           if (savedAgentEmail && !nextAgents.some((a) => a.inRoster !== false && emailsMatchLoosely(a.email, savedAgentEmail))) {
@@ -1648,6 +1788,13 @@
           }
           info.appliedSnapshot = true;
           return info;
+        }
+        // Always strip removed Emp IDs from any existing saved cells/requests
+        const curCells = safeParseJson(localStorage.getItem(STORAGE_KEYS.CELLS), null);
+        if (curCells && typeof curCells === 'object') {
+          let touched = false;
+          REMOVED_EMP_IDS.forEach((id) => { if (curCells[id]) { delete curCells[id]; touched = true; } });
+          if (touched) localStorage.setItem(STORAGE_KEYS.CELLS, JSON.stringify(curCells));
         }
 
         if (forceReset) {
@@ -1657,36 +1804,8 @@
           localStorage.setItem(STORAGE_KEYS.HOLIDAYS, JSON.stringify(buildDefaultHolidays()));
           localStorage.setItem(STORAGE_KEYS.LAST_SYNC, 'Ready');
           localStorage.setItem(STORAGE_KEYS.TOPPED_UP, '1');
-          localStorage.setItem(STORAGE_KEYS.BUILD_REFRESH, 'v2');
+          localStorage.setItem(STORAGE_KEYS.BUILD_REFRESH, 'v4');
           return info;
-        }
-
-        if (!localStorage.getItem(STORAGE_KEYS.BUILD_REFRESH)) {
-          localStorage.setItem(STORAGE_KEYS.BUILD_REFRESH, 'v3');
-          const hasAdminSession = Boolean(localStorage.getItem(STORAGE_KEYS.ADMIN_SESSION_KEY));
-          const lastSync = String(localStorage.getItem(STORAGE_KEYS.LAST_SYNC) || '');
-          const hasCustomImport = Boolean(lastSync && lastSync !== 'Ready' && /pasted|sheet|csv|tsv|published|sync/i.test(lastSync));
-          const existingCells = safeParseJson(localStorage.getItem(STORAGE_KEYS.CELLS), null);
-          const existingAgents = normalizeLoadedAgents(safeParseJson(localStorage.getItem(STORAGE_KEYS.AGENTS), null));
-          const hasSparseDefaultWeek = (() => {
-            if (!existingCells || typeof existingCells !== 'object') return true;
-            const rosterOnly = existingAgents.filter((a) => a && a.inRoster !== false);
-            let filledToday = 0;
-            rosterOnly.forEach((a) => {
-              const k = getAgentKey(a);
-              if (existingCells[k] && existingCells[k]['2026-12-24']) filledToday += 1;
-            });
-            return filledToday <= 1;
-          })();
-
-          // Refresh any non-custom cache (or sparse 1-agent default cache left by v2)
-          if (!hasCustomImport && (!hasAdminSession || hasSparseDefaultWeek)) {
-            const freshAgents = hasAdminSession ? existingAgents : buildDefaultAgents();
-            localStorage.setItem(STORAGE_KEYS.AGENTS, JSON.stringify(freshAgents));
-            localStorage.setItem(STORAGE_KEYS.CELLS, JSON.stringify(buildDefaultCells(freshAgents)));
-            localStorage.setItem(STORAGE_KEYS.LAST_SYNC, 'Ready');
-            localStorage.setItem(STORAGE_KEYS.TOPPED_UP, '1');
-          }
         }
       } catch (e) {}
       return info;
@@ -4015,7 +4134,7 @@
           const canon = canonicalNameForMatch(a.empName);
           const def = (compactId ? defaults.find((d) => d.empId.replace(/[^A-Z0-9]/g, '') === compactId) : null)
             || defaults.find((d) => canonicalNameForMatch(d.empName) === canon)
-            || (canon.split(' ')[0] === 'parmita' ? defaults.find((d) => d.empId === 'RZP8788') : null);
+            || (canon.split(' ')[0] === 'parmita' ? defaults.find((d) => d.empId === 'RZP8730') : null);
           if (def && def.email) {
             filled += 1;
             return { ...a, email: normalizeEmail(def.email) };
