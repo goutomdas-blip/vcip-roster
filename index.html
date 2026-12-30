@@ -2944,13 +2944,13 @@
 
       // Leave / Shift Swap Request Modal State
       const [showRequestModal, setShowRequestModal] = useState(false);
-      const [reqType, setReqType] = useState('SL'); // SL | PL | Swap
+      const [reqType, setReqType] = useState('SL'); // SL | PL | WO | Swap
       const [reqAgentKey, setReqAgentKey] = useState('');
       const [reqFromIso, setReqFromIso] = useState(() => istNow.iso);
       const [reqToIso, setReqToIso] = useState(() => istNow.iso);
       const [reqSwapWithKey, setReqSwapWithKey] = useState('');
       const [reqReason, setReqReason] = useState('');
-
+      const [reqAutoApprove, setReqAutoApprove] = useState(false);
       // Agent Exact Dates Modal & Publish Cache Reset Confirmation State
       const [activeDateAgent, setActiveDateAgent] = useState(null);
       const [confirmCacheReset, setConfirmCacheReset] = useState(false);
@@ -4282,50 +4282,17 @@
         const other = rosterAgents.find((a) => getAgentKey(a) !== (defaultAgent ? getAgentKey(defaultAgent) : ''));
         setReqSwapWithKey(other ? getAgentKey(other) : '');
         setReqReason('');
+        setReqAutoApprove(false);
         setShowRequestModal(true);
       };
 
-      const handleSubmitRequest = (e) => {
-        e.preventDefault();
-        const actor = rosterAgents.find((a) => getAgentKey(a) === reqAgentKey);
-        if (!actor) { showToast('Select a valid agent.'); return; }
-        if (!reqFromIso || !reqToIso || reqToIso < reqFromIso) { showToast('Check the date range.'); return; }
-        const swapTarget = reqType === 'Swap' ? rosterAgents.find((a) => getAgentKey(a) === reqSwapWithKey) : null;
-        const item = {
-          id: `REQ-${Date.now()}`,
-          createdAt: `${istNow.dmy} ${istNow.timeStr.slice(0, 5)} IST`,
-          type: reqType,
-          agentKey: getAgentKey(actor),
-          agentName: actor.empName,
-          fromIso: reqFromIso,
-          toIso: reqToIso,
-          swapWithKey: swapTarget ? getAgentKey(swapTarget) : '',
-          swapWithName: swapTarget ? swapTarget.empName : '',
-          reason: reqReason.trim() || `${reqType} request`,
-          status: 'Pending'
-        };
-        setRequests((prev) => [item, ...prev]);
-        recordHistory({
-          actorName: actor.empName,
-          actorId: getAgentKey(actor),
-          actorRole: loggedInAdmin ? (loggedInAdmin.inRoster === false ? 'Off-Roster Admin' : 'Admin') : 'Agent',
-          category: 'REQUEST',
-          summary: `Submitted ${reqType} request for ${actor.empName}`,
-          details: `${formatIsoToDmy(reqFromIso)} – ${formatIsoToDmy(reqToIso)}${swapTarget ? ` · Swap with ${swapTarget.empName}` : ''} · ${item.reason}`,
-          targetAgentKey: getAgentKey(actor),
-          targetAgentName: actor.empName,
-          affectedDate: reqFromIso
-        });
-        setShowRequestModal(false);
-        showToast(`Submitted ${reqType} request (${formatIsoToDmy(reqFromIso)}).`);
-      };
-
-      const handleApproveRequest = (req) => {
+      const applyRequestToCells = (req) => {
         const isos = getDatesInRange(req.fromIso, req.toIso);
         const next = JSON.parse(JSON.stringify(cellsRef.current || {}));
-        const diffList = []; let changedCount = 0;
+        const diffList = [];
+        let changedCount = 0;
         if (!next[req.agentKey]) next[req.agentKey] = {};
-        if (req.type === 'SL' || req.type === 'PL') {
+        if (req.type === 'SL' || req.type === 'PL' || req.type === 'WO') {
           isos.forEach((iso) => {
             const oldVal = String(next[req.agentKey][iso] || '').toUpperCase();
             if (oldVal !== req.type) {
@@ -4350,12 +4317,76 @@
             }
           });
         }
+        return { next, changedCount, diffList };
+      };
+
+      const handleSubmitRequest = (e) => {
+        e.preventDefault();
+        const actor = rosterAgents.find((a) => getAgentKey(a) === reqAgentKey);
+        if (!actor) { showToast('Select a valid agent.'); return; }
+        if (!reqFromIso || !reqToIso || reqToIso < reqFromIso) { showToast('Check the date range.'); return; }
+        const swapTarget = reqType === 'Swap' ? rosterAgents.find((a) => getAgentKey(a) === reqSwapWithKey) : null;
+        if (reqType === 'Swap' && !swapTarget) { showToast('Select a valid agent to swap with.'); return; }
+        const isOnBehalf = Boolean(loggedInAdmin);
+        const autoApproveNow = Boolean(isOnBehalf && reqAutoApprove);
+        const typeLabel = reqType === 'WO' ? 'WO (Week Off)' : reqType;
+        const item = {
+          id: `REQ-${Date.now()}`,
+          createdAt: `${istNow.dmy} ${istNow.timeStr.slice(0, 5)} IST`,
+          type: reqType,
+          agentKey: getAgentKey(actor),
+          agentName: actor.empName,
+          fromIso: reqFromIso,
+          toIso: reqToIso,
+          swapWithKey: swapTarget ? getAgentKey(swapTarget) : '',
+          swapWithName: swapTarget ? swapTarget.empName : '',
+          reason: reqReason.trim() || `${typeLabel} request`,
+          submittedBy: isOnBehalf ? `${loggedInAdmin.empName} (Admin)` : '',
+          status: autoApproveNow ? 'Approved' : 'Pending'
+        };
+        setRequests((prev) => [item, ...prev]);
+
+        if (autoApproveNow) {
+          const { next, changedCount, diffList } = applyRequestToCells(item);
+          pushUndo(`Approve ${item.type} for ${item.agentName}`);
+          setCells(next);
+          recordHistory({
+            category: 'REQUEST',
+            summary: `Submitted & approved ${typeLabel} request for ${actor.empName} (on behalf)`,
+            details: `${formatIsoToDmy(reqFromIso)} – ${formatIsoToDmy(reqToIso)}${swapTarget ? ` · Swap with ${swapTarget.empName}` : ''} · ${item.reason} (${changedCount} shift(s) updated)`,
+            targetAgentKey: getAgentKey(actor),
+            targetAgentName: actor.empName,
+            affectedDate: reqFromIso,
+            changesCount: changedCount,
+            changes: diffList
+          });
+          setShowRequestModal(false);
+          showToast(`Submitted & approved ${typeLabel} for ${actor.empName} (${changedCount} shift(s) updated).`);
+          return;
+        }
+
+        recordHistory({
+          ...(!isOnBehalf ? { actorName: actor.empName, actorId: getAgentKey(actor), actorRole: 'Agent' } : {}),
+          category: 'REQUEST',
+          summary: `Submitted ${typeLabel} request for ${actor.empName}${isOnBehalf ? ' (on behalf)' : ''}`,
+          details: `${formatIsoToDmy(reqFromIso)} – ${formatIsoToDmy(reqToIso)}${swapTarget ? ` · Swap with ${swapTarget.empName}` : ''} · ${item.reason}`,
+          targetAgentKey: getAgentKey(actor),
+          targetAgentName: actor.empName,
+          affectedDate: reqFromIso
+        });
+        setShowRequestModal(false);
+        showToast(`Submitted ${typeLabel} request for ${actor.empName} (${formatIsoToDmy(reqFromIso)}).`);
+      };
+
+      const handleApproveRequest = (req) => {
+        const typeLabel = req.type === 'WO' ? 'WO (Week Off)' : req.type;
+        const { next, changedCount, diffList } = applyRequestToCells(req);
         pushUndo(`Approve ${req.type} for ${req.agentName}`);
         setCells(next);
         setRequests((prev) => prev.map((r) => r.id === req.id ? { ...r, status: 'Approved' } : r));
         recordHistory({
           category: 'REQUEST',
-          summary: `Approved ${req.type} request for ${req.agentName}`,
+          summary: `Approved ${typeLabel} request for ${req.agentName}`,
           details: `${formatIsoToDmy(req.fromIso)} – ${formatIsoToDmy(req.toIso)}${req.swapWithName ? ` · Swap with ${req.swapWithName}` : ''} (${changedCount} shift(s) updated)`,
           targetAgentKey: req.agentKey,
           targetAgentName: req.agentName,
@@ -4363,7 +4394,7 @@
           changesCount: changedCount,
           changes: diffList
         });
-        showToast(`Approved ${req.type} request for ${req.agentName}.`);
+        showToast(`Approved ${typeLabel} request for ${req.agentName}.`);
       };
 
       const handleRejectRequest = (req) => {
@@ -4840,7 +4871,7 @@
                     {[
                       { title: 'Private View', desc: 'Your email unlocks only your own monthly shifts and dates.', cls: isDark ? 'bg-indigo-500/10 border-indigo-500/25' : 'bg-indigo-50/80 border-indigo-200', titleCls: 'text-indigo-700 dark:text-indigo-300' },
                       { title: '12 Monthly Pages', desc: 'Calendar grid & Week table across every year.', cls: isDark ? 'bg-emerald-500/10 border-emerald-500/25' : 'bg-emerald-50/80 border-emerald-200', titleCls: 'text-emerald-700 dark:text-emerald-300' },
-                      { title: 'Quick Requests', desc: 'Send SL, PL, or swap requests in seconds.', cls: isDark ? 'bg-amber-500/10 border-amber-500/25' : 'bg-amber-50/80 border-amber-200', titleCls: 'text-amber-700 dark:text-amber-300' }
+                      { title: 'Quick Requests', desc: 'Send SL, PL, WO, or swap requests in seconds.', cls: isDark ? 'bg-amber-500/10 border-amber-500/25' : 'bg-amber-50/80 border-amber-200', titleCls: 'text-amber-700 dark:text-amber-300' }
                     ].map((f) => (
                       <div key={f.title} className={`rounded-2xl border p-3.5 ${f.cls}`}>
                         <div className={`text-xs font-extrabold ${f.titleCls}`}>{f.title}</div>
@@ -4956,6 +4987,7 @@
                     <div className="flex flex-wrap gap-2">
                       <button type="button" onClick={() => openRequestModal('SL', loggedInAgent)} className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold">+ SL Request</button>
                       <button type="button" onClick={() => openRequestModal('PL', loggedInAgent)} className="px-3.5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-yellow-950 text-xs font-extrabold">+ PL Request</button>
+                      <button type="button" onClick={() => openRequestModal('WO', loggedInAgent)} className="px-3.5 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-extrabold">+ WO Request</button>
                       <button type="button" onClick={() => openRequestModal('Swap', loggedInAgent)} className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold">+ Swap Shift</button>
                     </div>
                   </div>
@@ -5015,15 +5047,15 @@
                   <div className={`rounded-3xl border p-5 space-y-3 shadow-sm ${cardCls}`}>
                     <h3 className="text-base font-extrabold">My Requests ({myRequests.length})</h3>
                     {myRequests.length === 0 ? (
-                      <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>No requests submitted yet. Use + SL Request, + PL Request, or + Swap Shift above.</p>
+                      <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>No requests submitted yet. Use + SL Request, + PL Request, + WO Request, or + Swap Shift above.</p>
                     ) : (
                       <div className="space-y-2">
                         {myRequests.map((r) => (
                           <div key={r.id} className={`rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${isDark ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                             <div>
-                              <span className="font-extrabold">{r.type}</span> · <span className="tabular-nums">{formatIsoToDmy(r.fromIso)} – {formatIsoToDmy(r.toIso)}</span>
+                              <span className="font-extrabold">{r.type === 'WO' ? 'WO (Week Off)' : r.type}</span> · <span className="tabular-nums">{formatIsoToDmy(r.fromIso)} – {formatIsoToDmy(r.toIso)}</span>
                               {r.swapWithName && <span> · Swap with <strong>{r.swapWithName}</strong></span>}
-                              <div className="text-[11px] opacity-70 mt-0.5">{r.reason} · {r.createdAt}</div>
+                              <div className="text-[11px] opacity-70 mt-0.5">{r.reason} · {r.createdAt}{r.submittedBy ? ` · Submitted by ${r.submittedBy}` : ''}</div>
                             </div>
                             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
                               r.status === 'Approved' ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
@@ -5149,28 +5181,37 @@
                           { label: 'Yearly Calendar', cls: 'bg-fuchsia-500/15 border-fuchsia-500/30 text-fuchsia-700 dark:text-fuchsia-300', act: () => { setSelectedYear(holidayYear); setRosterViewMode('YEAR'); setActiveTab('Roster'); } },
                           { label: 'Holidays (MH/OH)', cls: 'bg-purple-500/15 border-purple-500/30 text-purple-700 dark:text-purple-300', act: () => setActiveTab('Holidays') },
                           { label: '+ SL Request', cls: 'bg-red-500/15 border-red-500/30 text-red-700 dark:text-red-300', act: () => openRequestModal('SL') },
+                          { label: '+ WO Request', cls: isDark ? 'bg-slate-700/60 border-slate-600 text-slate-200' : 'bg-slate-100 border-slate-300 text-slate-800', act: () => openRequestModal('WO') },
                           { label: 'Team & Admins', cls: 'bg-violet-500/15 border-violet-500/30 text-violet-700 dark:text-violet-300', act: () => setShowMembersModal(true) },
-                          { label: 'History Log', cls: 'bg-teal-500/15 border-teal-500/30 text-teal-700 dark:text-teal-300', act: () => setActiveTab('History') }
-                        ].map((q) => (
-                          <button key={q.label} type="button" onClick={q.act} className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold transition hover:scale-[1.02] ${q.cls}`}>
-                            {q.label}
+                          { label: 'History', cls: 'bg-teal-500/15 border-teal-500/30 text-teal-700 dark:text-teal-300', act: () => setActiveTab('History') }
+                        ].map((p) => (
+                          <button
+                            key={p.label}
+                            type="button"
+                            onClick={p.act}
+                            className={`px-3 py-1.5 rounded-full border text-[11px] font-extrabold transition hover:scale-[1.02] ${p.cls}`}
+                          >
+                            {p.label}
                           </button>
                         ))}
                       </div>
 
+                      {/* Two-Column Briefing & Overview Grid */}
                       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                         {/* Left: Today's Briefing Card */}
                         <div className={`lg:col-span-5 rounded-3xl border p-5 space-y-4 shadow-sm ${cardCls}`}>
-                          <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
                             <div>
-                              <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-emerald-600 dark:text-emerald-400">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                <span>{briefingDateIso === istNow.iso ? 'Live Today' : 'Selected Day'}</span>
+                              <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-emerald-600 dark:text-emerald-400">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                <span>{briefingDateIso === istNow.iso ? 'Live Today' : 'Day Snapshot'}</span>
                               </div>
-                              <h2 className="text-xl font-black mt-0.5">Today’s Briefing</h2>
-                              <div className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                              <h2 className="text-xl font-black mt-0.5">
+                                {briefingDateIso === istNow.iso ? "Today’s Briefing" : 'Daily Briefing'}
+                              </h2>
+                              <p className={`text-xs mt-0.5 tabular-nums ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                                 {DAY_SHORT[parseIsoUtc(briefingDateIso).getUTCDay()]}, {formatIsoToDmy(briefingDateIso)} · {rosterAgents.length} Roster Agents
-                              </div>
+                              </p>
                             </div>
                             <div className="flex items-center gap-1">
                               <button type="button" onClick={() => setBriefingDateIso((d) => addDaysIso(d, -1))} className={`px-2 py-1 rounded-lg border text-xs font-extrabold ${btnSec}`}>←</button>
@@ -5975,26 +6016,27 @@
                   );
                 })()}
 
-                {/* -------------------- TAB 7: REQUESTS (SL, PL & SWAP) -------------------- */}
+                {/* -------------------- TAB 7: REQUESTS (SL, PL, WO & SWAP) -------------------- */}
                 {activeTab === 'Requests' && (
                   <div className={`rounded-3xl border p-5 space-y-4 shadow-sm ${cardCls}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h2 className="text-xl font-black">Leave &amp; Shift Swap Requests ({requests.length})</h2>
                         <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                          Approving a request updates the Roster automatically and records it in Change History.
+                          Submit SL, PL, WO (Week Off), or Swap requests on behalf of any agent. Approving updates the Roster automatically and records it in Change History.
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         <button type="button" onClick={() => openRequestModal('SL')} className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold">+ SL Request</button>
                         <button type="button" onClick={() => openRequestModal('PL')} className="px-3 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-yellow-950 text-xs font-extrabold">+ PL Request</button>
+                        <button type="button" onClick={() => openRequestModal('WO')} className="px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-extrabold">+ WO Request</button>
                         <button type="button" onClick={() => openRequestModal('Swap')} className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold">+ Swap Shift</button>
                       </div>
                     </div>
 
                     {requests.length === 0 ? (
                       <div className={`text-center py-10 text-xs rounded-2xl border border-dashed ${isDark ? 'border-slate-700 text-slate-400' : 'border-slate-300 text-slate-500'}`}>
-                        No leave or swap requests yet.
+                        No leave, week off, or swap requests yet.
                       </div>
                     ) : (
                       <div className="space-y-2.5">
@@ -6005,13 +6047,16 @@
                                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
                                   r.type === 'SL' ? 'bg-red-100 text-red-800 border-red-300'
                                   : r.type === 'PL' ? 'bg-yellow-100 text-yellow-900 border-yellow-400'
+                                  : r.type === 'WO' ? (isDark ? 'bg-slate-700 text-slate-100 border-slate-500' : 'bg-slate-200 text-slate-800 border-slate-300')
                                   : 'bg-indigo-100 text-indigo-800 border-indigo-300'
-                                }`}>{r.type}</span>
+                                }`}>{r.type === 'WO' ? 'WO · Week Off' : r.type}</span>
                                 <span className="font-extrabold">{r.agentName} ({r.agentKey})</span>
                                 <span className="tabular-nums opacity-75">{formatIsoToDmy(r.fromIso)} – {formatIsoToDmy(r.toIso)}</span>
                                 {r.swapWithName && <span>↔ <strong>{r.swapWithName}</strong></span>}
                               </div>
-                              <div className="text-[11px] opacity-75">{r.reason} · Submitted {r.createdAt}</div>
+                              <div className="text-[11px] opacity-75">
+                                {r.reason} · Submitted {r.createdAt}{r.submittedBy ? ` · By ${r.submittedBy}` : ''}
+                              </div>
                             </div>
                             <div className="flex items-center gap-2">
                               {r.status === 'Pending' ? (
@@ -6457,38 +6502,86 @@
                           className={`flex-1 min-w-[180px] px-2.5 py-1.5 rounded-xl border ${inputCls}`}
                         />
                         <label className="inline-flex items-center gap-1 font-bold cursor-pointer">
-                          <input type="checkbox" checked={Boolean(a.inRoster !== false)} onChange={() => handleToggleMemberFlag(k, 'inRoster')} className="accent-emerald-600" />
-                          <span>Roster</span>
-                        </label>
-                        <label className="inline-flex items-center gap-1 font-bold cursor-pointer">
-                          <input type="checkbox" checked={Boolean(a.isAdmin)} onChange={() => handleToggleMemberFlag(k, 'isAdmin')} className="accent-indigo-600" />
+                          <input
+                            type="checkbox"
+                            checked={Boolean(a.isAdmin)}
+                            onChange={() => handleToggleMemberFlag(k, 'isAdmin')}
+                            className="accent-indigo-600"
+                          />
                           <span>Admin</span>
                         </label>
-                        <button type="button" onClick={() => handleDeleteMember(k)} className="px-2 py-1 rounded-lg text-red-500 font-extrabold hover:bg-red-500/10">✕</button>
+                        <label className="inline-flex items-center gap-1 font-bold cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={a.inRoster !== false}
+                            onChange={() => handleToggleMemberFlag(k, 'inRoster')}
+                            className="accent-emerald-600"
+                          />
+                          <span>In Roster</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMember(k)}
+                          title="Remove member"
+                          className="px-2 py-1 rounded-lg text-red-500 font-bold hover:bg-red-500/10"
+                        >
+                          ✕
+                        </button>
                       </div>
                     );
                   })}
                 </div>
 
-                <form onSubmit={handleAddMember} className={`rounded-2xl border p-4 space-y-2.5 text-xs ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
-                  <div className="font-extrabold">Add New Member</div>
+                {/* Add New Team Member / Admin Form */}
+                <form onSubmit={handleAddMember} className={`rounded-2xl border p-4 space-y-3 text-xs ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                  <div className="font-extrabold">Add New Team Member / Admin</div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <input type="text" value={newMemberId} onChange={(e) => setNewMemberId(e.target.value)} placeholder="Emp ID (e.g. RZP9001)" className={`px-3 py-2 rounded-xl border ${inputCls}`} />
-                    <input type="text" value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} placeholder="Full Name" className={`px-3 py-2 rounded-xl border ${inputCls}`} />
-                    <input type="email" value={newMemberEmail} onChange={(e) => setNewMemberEmail(e.target.value)} placeholder="email@razorpay.com" className={`px-3 py-2 rounded-xl border ${inputCls}`} />
+                    <input
+                      type="text"
+                      value={newMemberId}
+                      onChange={(e) => setNewMemberId(e.target.value)}
+                      placeholder="Emp ID (e.g. RZP9001)"
+                      className={`px-3 py-2 rounded-xl border font-bold ${inputCls}`}
+                    />
+                    <input
+                      type="text"
+                      value={newMemberName}
+                      onChange={(e) => setNewMemberName(e.target.value)}
+                      placeholder="Full Name"
+                      className={`px-3 py-2 rounded-xl border ${inputCls}`}
+                    />
+                    <input
+                      type="email"
+                      value={newMemberEmail}
+                      onChange={(e) => setNewMemberEmail(e.target.value)}
+                      placeholder="email@razorpay.com"
+                      className={`px-3 py-2 rounded-xl border ${inputCls}`}
+                    />
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-4">
+                    <div className="flex flex-wrap items-center gap-4">
                       <label className="inline-flex items-center gap-1.5 font-bold cursor-pointer">
-                        <input type="checkbox" checked={newMemberInRoster} onChange={(e) => setNewMemberInRoster(e.target.checked)} className="accent-emerald-600" />
-                        <span>Show in Roster</span>
-                      </label>
-                      <label className="inline-flex items-center gap-1.5 font-bold cursor-pointer">
-                        <input type="checkbox" checked={newMemberIsAdmin} onChange={(e) => setNewMemberIsAdmin(e.target.checked)} className="accent-indigo-600" />
+                        <input
+                          type="checkbox"
+                          checked={newMemberIsAdmin}
+                          onChange={(e) => setNewMemberIsAdmin(e.target.checked)}
+                          className="accent-indigo-600"
+                        />
                         <span>Admin Access</span>
                       </label>
+                      <label className="inline-flex items-center gap-1.5 font-bold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={newMemberInRoster}
+                          onChange={(e) => setNewMemberInRoster(e.target.checked)}
+                          className="accent-emerald-600"
+                        />
+                        <span>Show in Roster</span>
+                      </label>
                     </div>
-                    <button type="submit" className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold">+ Add Member</button>
+                    <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold">
+                      + Add Member
+                    </button>
                   </div>
                 </form>
               </div>
@@ -6498,12 +6591,26 @@
           {/* 4. Change Admin Passcode Modal */}
           {showPasscodeModal && (
             <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowPasscodeModal(false)}>
-              <form onSubmit={handleSavePasscode} onClick={(e) => e.stopPropagation()} className={`max-w-sm w-full rounded-3xl border p-6 space-y-4 shadow-2xl ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
-                <h2 className="text-lg font-black">Change Admin Passcode</h2>
-                <input type="password" value={newPassInput} onChange={(e) => setNewPassInput(e.target.value)} placeholder="New passcode (min 4 chars)" className={`w-full px-3 py-2.5 rounded-xl border text-sm font-bold ${inputCls}`} />
+              <form onSubmit={handleSavePasscode} onClick={(e) => e.stopPropagation()} className={`max-w-sm w-full rounded-3xl border p-6 space-y-4 shadow-2xl text-xs ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                <div>
+                  <h2 className="text-lg font-black">Change Admin Passcode</h2>
+                  <p className={`text-[11px] mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    Updates the shared Admin Unlock passcode stored on this browser (minimum 4 characters).
+                  </p>
+                </div>
+                <label className="block space-y-1">
+                  <span className="font-extrabold">New Passcode</span>
+                  <input
+                    type="password"
+                    value={newPassInput}
+                    onChange={(e) => setNewPassInput(e.target.value)}
+                    placeholder="Enter new passcode"
+                    className={`w-full px-3 py-2.5 rounded-xl border font-bold ${inputCls}`}
+                  />
+                </label>
                 <div className="flex justify-end gap-2">
-                  <button type="button" onClick={() => setShowPasscodeModal(false)} className={`px-3.5 py-2 rounded-xl border text-xs font-bold ${btnSec}`}>Cancel</button>
-                  <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-extrabold">Save Passcode</button>
+                  <button type="button" onClick={() => setShowPasscodeModal(false)} className={`px-4 py-2 rounded-xl border font-bold ${btnSec}`}>Cancel</button>
+                  <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold">Save Passcode</button>
                 </div>
               </form>
             </div>
@@ -6512,69 +6619,165 @@
           {/* 5. Header Logo URL Modal */}
           {showLogoModal && (
             <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowLogoModal(false)}>
-              <form onSubmit={handleSaveLogo} onClick={(e) => e.stopPropagation()} className={`max-w-md w-full rounded-3xl border p-6 space-y-4 shadow-2xl ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
-                <h2 className="text-lg font-black">Header Logo URL</h2>
-                <input type="url" value={logoInput} onChange={(e) => setLogoInput(e.target.value)} placeholder="https://example.com/logo.png (leave blank for V icon)" className={`w-full px-3 py-2.5 rounded-xl border text-xs ${inputCls}`} />
-                <div className="flex justify-between gap-2">
-                  <button type="button" onClick={() => setLogoInput('')} className={`px-3 py-2 rounded-xl border text-xs font-bold ${btnSec}`}>Use Default</button>
+              <form onSubmit={handleSaveLogo} onClick={(e) => e.stopPropagation()} className={`max-w-md w-full rounded-3xl border p-6 space-y-4 shadow-2xl text-xs ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                <div>
+                  <h2 className="text-lg font-black">Header Logo URL</h2>
+                  <p className={`text-[11px] mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    Paste an https:// image link for the header icon, or leave empty to use the default <strong>V</strong> badge.
+                  </p>
+                </div>
+                <label className="block space-y-1">
+                  <span className="font-extrabold">Logo Image URL</span>
+                  <input
+                    type="url"
+                    value={logoInput}
+                    onChange={(e) => setLogoInput(e.target.value)}
+                    placeholder="https://example.com/logo.png"
+                    className={`w-full px-3 py-2.5 rounded-xl border ${inputCls}`}
+                  />
+                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLogoInput('');
+                      setLogoBroken(false);
+                      setLogoData('');
+                      setShowLogoModal(false);
+                      recordHistory({ category: 'SETTINGS', summary: 'Reset header logo to default V icon' });
+                      showToast('Reset header logo to default.');
+                    }}
+                    className={`px-3 py-2 rounded-xl border font-bold ${btnSec}`}
+                  >
+                    Use Default V
+                  </button>
                   <div className="flex gap-2">
-                    <button type="button" onClick={() => setShowLogoModal(false)} className={`px-3.5 py-2 rounded-xl border text-xs font-bold ${btnSec}`}>Cancel</button>
-                    <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-extrabold">Save Logo</button>
+                    <button type="button" onClick={() => setShowLogoModal(false)} className={`px-4 py-2 rounded-xl border font-bold ${btnSec}`}>Cancel</button>
+                    <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold">Save Logo</button>
                   </div>
                 </div>
               </form>
             </div>
           )}
 
-          {/* 6. Leave / Shift Swap Request Modal */}
-          {showRequestModal && (
-            <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowRequestModal(false)}>
-              <form onSubmit={handleSubmitRequest} onClick={(e) => e.stopPropagation()} className={`max-w-md w-full rounded-3xl border p-6 space-y-4 shadow-2xl text-xs ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
-                <h2 className="text-lg font-black">Submit {reqType} Request</h2>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {['SL', 'PL', 'Swap'].map((tp) => (
-                    <button key={tp} type="button" onClick={() => setReqType(tp)} className={`py-2 rounded-xl font-extrabold border ${reqType === tp ? 'bg-indigo-600 text-white border-indigo-600' : btnSec}`}>{tp}</button>
-                  ))}
-                </div>
-                {isAdminUnlocked && (
+          {/* 6. Leave / Week Off / Shift Swap Request Modal */}
+          {showRequestModal && (() => {
+            const previewIsos = (reqAgentKey && reqFromIso && reqToIso && reqToIso >= reqFromIso)
+              ? getDatesInRange(reqFromIso, reqToIso).slice(0, 5)
+              : [];
+            const totalReqDays = (reqFromIso && reqToIso && reqToIso >= reqFromIso)
+              ? getDatesInRange(reqFromIso, reqToIso).length
+              : 0;
+            const reqTypeLabel = reqType === 'WO' ? 'WO (Week Off)' : reqType;
+            const typeBtnActive = (tp) => {
+              if (tp === 'SL') return 'bg-red-600 text-white border-red-600';
+              if (tp === 'PL') return 'bg-yellow-400 text-yellow-950 border-yellow-500';
+              if (tp === 'WO') return 'bg-slate-700 text-white border-slate-700';
+              return 'bg-indigo-600 text-white border-indigo-600';
+            };
+            return (
+              <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowRequestModal(false)}>
+                <form onSubmit={handleSubmitRequest} onClick={(e) => e.stopPropagation()} className={`max-w-md w-full rounded-3xl border p-6 space-y-4 shadow-2xl text-xs ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                  <div>
+                    <h2 className="text-lg font-black">
+                      Submit {reqTypeLabel} Request
+                    </h2>
+                    {isAdminUnlocked && (
+                      <p className={`text-[11px] mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                        Submitting on behalf of a roster agent.
+                      </p>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {['SL', 'PL', 'WO', 'Swap'].map((tp) => (
+                      <button
+                        key={tp}
+                        type="button"
+                        onClick={() => setReqType(tp)}
+                        className={`py-2 rounded-xl font-extrabold border transition ${reqType === tp ? typeBtnActive(tp) : btnSec}`}
+                      >
+                        {tp}
+                      </button>
+                    ))}
+                  </div>
+                  {isAdminUnlocked && (
+                    <label className="block space-y-1">
+                      <span className="font-extrabold">Agent (On Behalf Of)</span>
+                      <select value={reqAgentKey} onChange={(e) => setReqAgentKey(e.target.value)} className={`w-full px-3 py-2 rounded-xl border font-bold ${inputCls}`}>
+                        {rosterAgents.map((a) => <option key={getAgentKey(a)} value={getAgentKey(a)}>{a.empName} ({getAgentKey(a)})</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1">
+                      <span className="font-extrabold">From Date</span>
+                      <input type="date" value={reqFromIso} onChange={(e) => { setReqFromIso(e.target.value); if (reqToIso < e.target.value) setReqToIso(e.target.value); }} className={`w-full px-3 py-2 rounded-xl border font-bold ${inputCls}`} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-extrabold">To Date</span>
+                      <input type="date" value={reqToIso} min={reqFromIso} onChange={(e) => setReqToIso(e.target.value)} className={`w-full px-3 py-2 rounded-xl border font-bold ${inputCls}`} />
+                    </label>
+                  </div>
+                  {reqType === 'Swap' && (
+                    <label className="block space-y-1">
+                      <span className="font-extrabold">Swap With</span>
+                      <select value={reqSwapWithKey} onChange={(e) => setReqSwapWithKey(e.target.value)} className={`w-full px-3 py-2 rounded-xl border font-bold ${inputCls}`}>
+                        {rosterAgents.filter((a) => getAgentKey(a) !== reqAgentKey).map((a) => (
+                          <option key={getAgentKey(a)} value={getAgentKey(a)}>{a.empName} ({getAgentKey(a)})</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {previewIsos.length > 0 && reqType !== 'Swap' && (
+                    <div className={`rounded-2xl border p-2.5 space-y-1 text-[11px] ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                      <div className="font-extrabold opacity-75">Current Schedule Preview ({totalReqDays} day{totalReqDays === 1 ? '' : 's'}):</div>
+                      {previewIsos.map((iso) => {
+                        const cur = String((cells[reqAgentKey] && cells[reqAgentKey][iso]) || '').toUpperCase();
+                        const dCnt = computeDayCounts(iso);
+                        const removesWorking = reqType === 'WO' || reqType === 'SL' || reqType === 'PL';
+                        const wasWorking = cur === 'M' || cur === 'C' || cur === 'P' || cur === 'HD';
+                        return (
+                          <div key={iso} className="flex items-center justify-between gap-2 tabular-nums">
+                            <span className="font-bold">{DAY_SHORT[parseIsoUtc(iso).getUTCDay()]}, {formatIsoToShortDmy(iso)}</span>
+                            <span>
+                              <strong>{cur || 'Blank'}</strong> → <strong>{reqType}</strong>
+                              {removesWorking && wasWorking && (
+                                <span className="ml-1.5 opacity-70">(HC {dCnt.hc} → {Math.max(0, dCnt.hc - 1)})</span>
+                              )}
+                            </span>
+                          </div>
+                        );
+                      })}
+                      {totalReqDays > 5 && <div className="opacity-60">…and {totalReqDays - 5} more day(s)</div>}
+                    </div>
+                  )}
                   <label className="block space-y-1">
-                    <span className="font-extrabold">Agent</span>
-                    <select value={reqAgentKey} onChange={(e) => setReqAgentKey(e.target.value)} className={`w-full px-3 py-2 rounded-xl border font-bold ${inputCls}`}>
-                      {rosterAgents.map((a) => <option key={getAgentKey(a)} value={getAgentKey(a)}>{a.empName} ({getAgentKey(a)})</option>)}
-                    </select>
+                    <span className="font-extrabold">Reason / Note</span>
+                    <input type="text" value={reqReason} onChange={(e) => setReqReason(e.target.value)} placeholder={reqType === 'WO' ? 'e.g. Requested Week Off change…' : 'Optional note…'} className={`w-full px-3 py-2 rounded-xl border ${inputCls}`} />
                   </label>
-                )}
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="space-y-1">
-                    <span className="font-extrabold">From Date</span>
-                    <input type="date" value={reqFromIso} onChange={(e) => { setReqFromIso(e.target.value); if (reqToIso < e.target.value) setReqToIso(e.target.value); }} className={`w-full px-3 py-2 rounded-xl border font-bold ${inputCls}`} />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="font-extrabold">To Date</span>
-                    <input type="date" value={reqToIso} min={reqFromIso} onChange={(e) => setReqToIso(e.target.value)} className={`w-full px-3 py-2 rounded-xl border font-bold ${inputCls}`} />
-                  </label>
-                </div>
-                {reqType === 'Swap' && (
-                  <label className="block space-y-1">
-                    <span className="font-extrabold">Swap With</span>
-                    <select value={reqSwapWithKey} onChange={(e) => setReqSwapWithKey(e.target.value)} className={`w-full px-3 py-2 rounded-xl border font-bold ${inputCls}`}>
-                      {rosterAgents.filter((a) => getAgentKey(a) !== reqAgentKey).map((a) => (
-                        <option key={getAgentKey(a)} value={getAgentKey(a)}>{a.empName} ({getAgentKey(a)})</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                <label className="block space-y-1">
-                  <span className="font-extrabold">Reason / Note</span>
-                  <input type="text" value={reqReason} onChange={(e) => setReqReason(e.target.value)} placeholder="Optional note…" className={`w-full px-3 py-2 rounded-xl border ${inputCls}`} />
-                </label>
-                <div className="flex justify-end gap-2 pt-1">
-                  <button type="button" onClick={() => setShowRequestModal(false)} className={`px-4 py-2 rounded-xl border font-bold ${btnSec}`}>Cancel</button>
-                  <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold">Submit Request</button>
-                </div>
-              </form>
-            </div>
-          )}
+                  {isAdminUnlocked && (
+                    <label className="inline-flex items-center gap-2 font-bold cursor-pointer">
+                      <input type="checkbox" checked={reqAutoApprove} onChange={(e) => setReqAutoApprove(e.target.checked)} className="w-4 h-4 accent-emerald-600" />
+                      <span>Approve &amp; apply to Roster immediately</span>
+                    </label>
+                  )}
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button type="button" onClick={() => setShowRequestModal(false)} className={`px-4 py-2 rounded-xl border font-bold ${btnSec}`}>Cancel</button>
+                    <button
+                      type="submit"
+                      className={`px-4 py-2 rounded-xl text-white font-extrabold ${
+                        reqAutoApprove && isAdminUnlocked
+                          ? 'bg-emerald-600 hover:bg-emerald-500'
+                          : (reqType === 'WO' ? 'bg-slate-700 hover:bg-slate-600' : 'bg-indigo-600 hover:bg-indigo-500')
+                      }`}
+                    >
+                      {reqAutoApprove && isAdminUnlocked ? 'Submit & Apply to Roster' : 'Submit Request'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            );
+          })()}
 
           {/* 7. Holiday Agent Scheduling Modal */}
           {activeHolidayModal && (
