@@ -652,6 +652,7 @@
       return 'Sat & Sun';
     }
 
+    // Enforce exact 4–3 HC -> 3–2 Maker + 1 Checker split when Auto-Capture is active
     function resolveAutoCaptureSplit(dayHc) {
       const hc = Math.max(0, Math.floor(Number(dayHc) || 0));
       if (hc === 0) return { hc: 0, makers: 0, checkers: 0 };
@@ -662,7 +663,7 @@
       return { hc, makers: hc - 1, checkers: 1 };
     }
 
-    function generateBalancedScheduleForRange(rosterAgents, startIso, endIso, weekdayWoSlots = 2, weekendWorkingHc = 4, seed = 0) {
+    function generateBalancedScheduleForRange(rosterAgents, startIso, endIso, weekdayWoSlots = 2, weekendWorkingHc = 4, seed = 0, manualOverrides = null) {
       const agentsClean = (rosterAgents || []).filter((a) => a && a.inRoster !== false);
       const n = agentsClean.length;
       if (!n || !startIso || !endIso) return {};
@@ -725,6 +726,19 @@
         });
         wkStart = addDaysIso(wkStart, 7);
         w++;
+      }
+
+      // Apply manual verbal Week Off overrides on top of the base matrix before rebalancing M/C
+      if (manualOverrides && typeof manualOverrides === 'object') {
+        keys.forEach((k) => {
+          const ovMap = manualOverrides[k];
+          if (!ovMap || typeof ovMap !== 'object') return;
+          isos.forEach((iso) => {
+            const ov = ovMap[iso];
+            if (ov === 'WO') pinnedWo[k].add(iso);
+            else if (ov === 'WORK') pinnedWo[k].delete(iso);
+          });
+        });
       }
 
       // Pass 3: Assign Maker (M) & Checker (C) fairly (4–3 HC => 1C; 5 HC => 4M/1C; 6 HC => 4M/2C)
@@ -2411,6 +2425,17 @@
       const [weekendWorkingHc, setWeekendWorkingHc] = useState(4); // Sat–Sun working HC target (3 off of 7)
       const [planSeed, setPlanSeed] = useState(0);
       const [appliedDraftId, setAppliedDraftId] = useState('');
+      // Manual verbal Week Off adjustments inside Auto-Plan draft (no formal ticket queue)
+      const [planManualOverrides, setPlanManualOverrides] = useState({});
+      const [planWoNotes, setPlanWoNotes] = useState([]);
+      const [woMoveAgentKey, setWoMoveAgentKey] = useState('');
+      const [woMoveFromIso, setWoMoveFromIso] = useState('');
+      const [woMoveToIso, setWoMoveToIso] = useState('');
+      const [woMoveReason, setWoMoveReason] = useState('');
+      // Live Roster verbal Week Off swap controls inside Agent Exact Dates modal
+      const [liveWoFromIso, setLiveWoFromIso] = useState('');
+      const [liveWoToIso, setLiveWoToIso] = useState('');
+      const [liveWoNote, setLiveWoNote] = useState('');
 
       // Auto-Capture HC settings (for Roster tab quick capture)
       const [wkndAutoCapture] = useState(() => localStorage.getItem(STORAGE_KEYS.PLAN_WKND_AUTO_CAPTURE) !== '0');
@@ -2706,8 +2731,10 @@
         }
       }, [sheetUrl, handleApplySpreadsheetText, showToast]);
 
+      // Auto-sync live Google Sheet ONLY when ?sheet= is in URL or Auto-Sync is enabled
       useEffect(() => {
-        const hasUrlSheet = Boolean(new URLSearchParams(window.location.search || '').get('sheet'));
+        const params = new URLSearchParams(window.location.search || '');
+        const hasUrlSheet = Boolean(params.get('sheet'));
         if (sheetUrl && (hasUrlSheet || autoSync)) {
           handleSyncSheetNow(true);
         }
@@ -2716,7 +2743,7 @@
         return () => clearInterval(pollId);
       }, [sheetUrl, autoSync]);
 
-      /* --------------------- Cell & Roster Mutation Handlers --------------------- */
+      /* --------------------- Cell, Week, Baseline & Plan Bounds Handlers --------------------- */
       const handleCellChange = useCallback((agentKey, iso, newCode) => {
         const clean = String(newCode || '').toUpperCase();
         const prevCells = cellsRef.current || {};
@@ -2726,58 +2753,39 @@
         pushUndo(`Edit ${agName} ${formatIsoToDmy(iso)}`);
         const next = JSON.parse(JSON.stringify(prevCells));
         if (!next[agentKey]) next[agentKey] = {};
-        if (!clean) delete next[agentKey][iso]; else next[agentKey][iso] = clean;
+        if (!clean) delete next[agentKey][iso];
+        else next[agentKey][iso] = clean;
         setCells(next);
         recordHistory({
           category: 'CELL',
           summary: `Changed ${agName} on ${formatIsoToDmy(iso)}`,
           details: `${DAY_SHORT[parseIsoUtc(iso).getUTCDay()]} · ${agentKey}`,
-          targetAgentKey: agentKey, targetAgentName: agName, affectedDate: iso,
-          oldVal: oldCode || '—', newVal: clean || '—', changesCount: 1,
+          targetAgentKey: agentKey,
+          targetAgentName: agName,
+          affectedDate: iso,
+          oldVal: oldCode || '—',
+          newVal: clean || '—',
+          changesCount: 1,
           changes: [{ agentKey, agentName: agName, iso, oldVal: oldCode || '—', newVal: clean || '—' }]
         });
       }, [pushUndo, recordHistory, getAgentNameByKey]);
 
-      const handleRestoreDateFromBaseline = useCallback((iso) => {
-        const baselineCells = buildDefaultCells();
-        const next = JSON.parse(JSON.stringify(cellsRef.current || {}));
-        const diffList = [];
-        let restored = 0;
-        rosterAgents.forEach((a) => {
-          const k = getAgentKey(a);
-          const baseVal = String((baselineCells[k] && baselineCells[k][iso]) || '').toUpperCase();
-          const curVal = String((next[k] && next[k][iso]) || '').toUpperCase();
-          if (baseVal !== curVal) {
-            if (!next[k]) next[k] = {};
-            if (baseVal) next[k][iso] = baseVal; else delete next[k][iso];
-            restored++;
-            diffList.push({ agentKey: k, agentName: a.empName, iso, oldVal: curVal || '—', newVal: baseVal || '—' });
-          }
-        });
-        if (restored === 0) { showToast(`${formatIsoToDmy(iso)} already matches baseline.`); return; }
-        pushUndo(`Restore baseline ${formatIsoToDmy(iso)}`);
-        setCells(next);
-        recordHistory({
-          category: 'RESET',
-          summary: `Restored baseline shifts for ${formatIsoToDmy(iso)}`,
-          details: `${restored} agent cell(s) restored`,
-          affectedDate: iso, changesCount: restored, changes: diffList
-        });
-        showToast(`Restored ${restored} cell(s) for ${formatIsoToDmy(iso)}.`);
-      }, [rosterAgents, pushUndo, recordHistory, showToast]);
-
       const handleClearWeek = useCallback((wkIsos) => {
         const prevCells = cellsRef.current || {};
         const next = JSON.parse(JSON.stringify(prevCells));
-        const diffList = []; let clearedCount = 0;
+        const diffList = [];
+        let clearedCount = 0;
         rosterAgents.forEach((a) => {
           const k = getAgentKey(a);
           if (!next[k]) return;
           wkIsos.forEach((iso) => {
             const oldVal = String(next[k][iso] || '').toUpperCase();
             if (oldVal) {
-              delete next[k][iso]; clearedCount++;
-              if (diffList.length < 30) diffList.push({ agentKey: k, agentName: a.empName, iso, oldVal, newVal: '—' });
+              delete next[k][iso];
+              clearedCount++;
+              if (diffList.length < 30) {
+                diffList.push({ agentKey: k, agentName: a.empName, iso, oldVal, newVal: '—' });
+              }
             }
           });
         });
@@ -2787,54 +2795,224 @@
         recordHistory({
           category: 'BULK',
           summary: `Cleared week ${formatIsoToShortDmy(wkIsos[0])} – ${formatIsoToShortDmy(wkIsos[wkIsos.length - 1])} (${clearedCount} cell(s))`,
-          affectedDate: wkIsos[0], changesCount: clearedCount, changes: diffList
+          details: `Removed assigned shifts across ${rosterAgents.length} roster agents.`,
+          affectedDate: wkIsos[0],
+          changesCount: clearedCount,
+          changes: diffList
         });
         showToast('Week cleared (click Undo anytime to restore).');
       }, [rosterAgents, pushUndo, recordHistory, showToast]);
 
       const handleQuickFillBlankWeek = useCallback((monIso) => {
         const endIso = addDaysIso(monIso, 6);
-        const draftCells = generateBalancedScheduleForRange(rosterAgents, monIso, endIso, weekdayWoSlots, weekendWorkingHc, planSeed);
-        const next = JSON.parse(JSON.stringify(cellsRef.current || {}));
-        const diffList = []; let filledCount = 0;
+        const prevCells = cellsRef.current || {};
+        const draft = generateBalancedScheduleForRange(rosterAgents, monIso, endIso, weekdayWoSlots, weekendWorkingHc, 0);
+        const next = JSON.parse(JSON.stringify(prevCells));
+        const diffList = [];
+        let filledCount = 0;
         rosterAgents.forEach((a) => {
           const k = getAgentKey(a);
           if (!next[k]) next[k] = {};
-          Object.entries(draftCells[k] || {}).forEach(([iso, code]) => {
+          Object.entries(draft[k] || {}).forEach(([iso, code]) => {
             if (!next[k][iso]) {
-              next[k][iso] = code; filledCount++;
-              if (diffList.length < 30) diffList.push({ agentKey: k, agentName: a.empName, iso, oldVal: '—', newVal: code });
+              next[k][iso] = code;
+              filledCount++;
+              if (diffList.length < 30) {
+                diffList.push({ agentKey: k, agentName: a.empName, iso, oldVal: '—', newVal: code });
+              }
             }
           });
         });
-        if (filledCount === 0) { showToast('No blank shifts left in this week.'); return; }
+        if (filledCount === 0) { showToast('No blank shifts left to fill in this week.'); return; }
         pushUndo(`Auto-fill blank week ${formatIsoToShortDmy(monIso)}`);
         setCells(next);
         recordHistory({
           category: 'PLAN',
           summary: `Auto-filled ${filledCount} blank shift(s) for ${formatIsoToShortDmy(monIso)} – ${formatIsoToShortDmy(endIso)}`,
-          affectedDate: monIso, changesCount: filledCount, changes: diffList
+          details: 'Filled only empty cells using balanced 5W / 2WO rotation.',
+          affectedDate: monIso,
+          changesCount: filledCount,
+          changes: diffList
         });
-        showToast(`Auto-filled ${filledCount} blank shift(s).`);
-      }, [rosterAgents, weekdayWoSlots, weekendWorkingHc, planSeed, pushUndo, recordHistory, showToast]);
+        showToast(`Auto-filled week ${formatIsoToShortDmy(monIso)} – ${formatIsoToShortDmy(endIso)}.`);
+      }, [rosterAgents, weekdayWoSlots, weekendWorkingHc, pushUndo, recordHistory, showToast]);
 
-      /* --------------------- Simplified Single-Draft Auto-Plan --------------------- */
+      const handleRestoreDateFromBaseline = useCallback((iso) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) return;
+        const base = getBaselineBundle();
+        const prevCells = cellsRef.current || {};
+        const next = JSON.parse(JSON.stringify(prevCells));
+        const diffList = [];
+        let changedCount = 0;
+        rosterAgents.forEach((a) => {
+          const k = getAgentKey(a);
+          const oldVal = String((prevCells[k] && prevCells[k][iso]) || '').toUpperCase();
+          const baseVal = String((base.cells[k] && base.cells[k][iso]) || '').toUpperCase();
+          if (oldVal === baseVal) return;
+          if (!next[k]) next[k] = {};
+          if (!baseVal) delete next[k][iso];
+          else next[k][iso] = baseVal;
+          changedCount++;
+          if (diffList.length < 30) {
+            diffList.push({ agentKey: k, agentName: a.empName, iso, oldVal: oldVal || '—', newVal: baseVal || '—' });
+          }
+        });
+        if (changedCount === 0) {
+          showToast(`${formatIsoToDmy(iso)} already matches the baseline roster.`);
+          return;
+        }
+        pushUndo(`Restore ${formatIsoToDmy(iso)} baseline`);
+        setCells(next);
+        recordHistory({
+          category: 'RESET',
+          summary: `Restored ${formatIsoToDmy(iso)} to baseline shifts (${changedCount} change(s))`,
+          details: 'Removed bulk holiday stamp / edits on this date only.',
+          affectedDate: iso,
+          changesCount: changedCount,
+          changes: diffList
+        });
+        showToast(`Restored ${formatIsoToDmy(iso)} baseline (${changedCount} shift(s)).`);
+      }, [rosterAgents, pushUndo, recordHistory, showToast]);
+
       const resolvePlanDateBounds = useCallback(() => {
-        const start = /^\d{4}-\d{2}-\d{2}$/.test(planStartIso || '') ? planStartIso : getMondayIso(istNow.iso);
-        const end = (/^\d{4}-\d{2}-\d{2}$/.test(planEndIso || '') && planEndIso >= start) ? planEndIso : start;
-        const days = getDatesInRange(start, end).length;
-        return { startIso: start, endIso: end, days, scopeLabel: `${formatIsoToDmy(start)} – ${formatIsoToDmy(end)} (${days} day${days === 1 ? '' : 's'})` };
+        const startIso = /^\d{4}-\d{2}-\d{2}$/.test(planStartIso || '') ? planStartIso : istNow.iso;
+        const endIso = (/^\d{4}-\d{2}-\d{2}$/.test(planEndIso || '') && planEndIso >= startIso) ? planEndIso : startIso;
+        const days = getDatesInRange(startIso, endIso).length;
+        return {
+          startIso,
+          endIso,
+          days,
+          scopeLabel: `${formatIsoToShortDmy(startIso)} – ${formatIsoToShortDmy(endIso)}`
+        };
       }, [planStartIso, planEndIso, istNow.iso]);
+
+      const basePlanCells = useMemo(() => {
+        const { startIso, endIso } = resolvePlanDateBounds();
+        if (!rosterAgents.length) return {};
+        return generateBalancedScheduleForRange(rosterAgents, startIso, endIso, weekdayWoSlots, weekendWorkingHc, planSeed, null);
+      }, [resolvePlanDateBounds, rosterAgents, weekdayWoSlots, weekendWorkingHc, planSeed]);
 
       const simplePlanDraft = useMemo(() => {
         const { startIso, endIso, scopeLabel } = resolvePlanDateBounds();
         if (!rosterAgents.length) return null;
-        const draftCells = generateBalancedScheduleForRange(rosterAgents, startIso, endIso, weekdayWoSlots, weekendWorkingHc, planSeed);
+        const draftCells = generateBalancedScheduleForRange(rosterAgents, startIso, endIso, weekdayWoSlots, weekendWorkingHc, planSeed, planManualOverrides);
+        const ovSig = JSON.stringify(planManualOverrides || {});
         return {
-          id: `simple-${startIso}-${endIso}-${weekdayWoSlots}-${weekendWorkingHc}-${planSeed}`,
+          id: `simple-${startIso}-${endIso}-${weekdayWoSlots}-${weekendWorkingHc}-${planSeed}-${ovSig}`,
           startIso, endIso, scopeLabel, cells: draftCells
         };
-      }, [resolvePlanDateBounds, rosterAgents, weekdayWoSlots, weekendWorkingHc, planSeed]);
+      }, [resolvePlanDateBounds, rosterAgents, weekdayWoSlots, weekendWorkingHc, planSeed, planManualOverrides]);
+
+      // Toggle a single cell between WO and Working (M/C) inside Auto-Plan Draft Preview
+      const handleToggleDraftCellWo = useCallback((agentKey, iso) => {
+        if (!simplePlanDraft || !simplePlanDraft.cells) return;
+        const curCode = String((simplePlanDraft.cells[agentKey] && simplePlanDraft.cells[agentKey][iso]) || '').toUpperCase();
+        const baseCode = String((basePlanCells[agentKey] && basePlanCells[agentKey][iso]) || '').toUpperCase();
+        const nextIsWo = curCode !== 'WO';
+        const baseIsWo = baseCode === 'WO';
+
+        setPlanManualOverrides((prev) => {
+          const next = JSON.parse(JSON.stringify(prev || {}));
+          if (!next[agentKey]) next[agentKey] = {};
+          if (nextIsWo === baseIsWo) {
+            delete next[agentKey][iso];
+            if (Object.keys(next[agentKey]).length === 0) delete next[agentKey];
+          } else {
+            next[agentKey][iso] = nextIsWo ? 'WO' : 'WORK';
+          }
+          return next;
+        });
+        setAppliedDraftId('');
+        const agName = getAgentNameByKey(agentKey);
+        showToast(`${agName} · ${formatIsoToShortDmy(iso)} set to ${nextIsWo ? 'WO (verbal override)' : 'Working (rebalanced M/C)'}.`);
+      }, [simplePlanDraft, basePlanCells, getAgentNameByKey, showToast]);
+
+      // Move an agent's Week Off from one date to another inside Auto-Plan Draft Preview
+      const handleMoveDraftWo = useCallback((agentKey, fromIso, toIso, noteText) => {
+        if (!agentKey || !fromIso || !toIso || fromIso === toIso) {
+          showToast('Pick a valid current WO date and a different target date.');
+          return;
+        }
+        const agName = getAgentNameByKey(agentKey);
+        const cleanNote = String(noteText || '').trim() || 'Verbal request';
+        setPlanManualOverrides((prev) => {
+          const next = JSON.parse(JSON.stringify(prev || {}));
+          if (!next[agentKey]) next[agentKey] = {};
+          next[agentKey][fromIso] = 'WORK';
+          next[agentKey][toIso] = 'WO';
+          return next;
+        });
+        setPlanWoNotes((prev) => [
+          { id: `WOCHG-${Date.now()}`, agentKey, agentName: agName, fromIso, toIso, note: cleanNote },
+          ...prev.filter((x) => !(x.agentKey === agentKey && x.fromIso === fromIso && x.toIso === toIso))
+        ]);
+        setWoMoveFromIso('');
+        setWoMoveToIso('');
+        setWoMoveReason('');
+        setAppliedDraftId('');
+        showToast(`Moved ${agName}'s WO: ${formatIsoToShortDmy(fromIso)} → ${formatIsoToShortDmy(toIso)} (${cleanNote}).`);
+      }, [getAgentNameByKey, showToast]);
+
+      const handleRemovePlanWoNote = useCallback((entry) => {
+        if (!entry) return;
+        setPlanManualOverrides((prev) => {
+          const next = JSON.parse(JSON.stringify(prev || {}));
+          if (next[entry.agentKey]) {
+            delete next[entry.agentKey][entry.fromIso];
+            delete next[entry.agentKey][entry.toIso];
+            if (Object.keys(next[entry.agentKey]).length === 0) delete next[entry.agentKey];
+          }
+          return next;
+        });
+        setPlanWoNotes((prev) => prev.filter((x) => x.id !== entry.id));
+        setAppliedDraftId('');
+      }, []);
+
+      const handleResetPlanManual = useCallback(() => {
+        setPlanManualOverrides({});
+        setPlanWoNotes([]);
+        setAppliedDraftId('');
+        showToast('Cleared manual verbal Week Off changes.');
+      }, [showToast]);
+
+      // Swap an agent's Week Off directly on the live Roster (from Agent Exact Dates modal)
+      const handleMoveLiveAgentWo = useCallback((agent, fromIso, toIso, noteText) => {
+        const k = getAgentKey(agent);
+        if (!k || !fromIso || !toIso || fromIso === toIso) {
+          showToast('Select a current WO date and a different working date.');
+          return;
+        }
+        const prevCells = cellsRef.current || {};
+        const oldFrom = String((prevCells[k] && prevCells[k][fromIso]) || '').toUpperCase();
+        const oldTo = String((prevCells[k] && prevCells[k][toIso]) || '').toUpperCase();
+        const replacementWork = (oldTo === 'M' || oldTo === 'C' || oldTo === 'P') ? oldTo : 'M';
+        const cleanNote = String(noteText || '').trim() || 'Verbal request';
+
+        const next = JSON.parse(JSON.stringify(prevCells));
+        if (!next[k]) next[k] = {};
+        next[k][fromIso] = replacementWork;
+        next[k][toIso] = 'WO';
+
+        pushUndo(`Verbal WO change for ${agent.empName} (${formatIsoToShortDmy(fromIso)} → ${formatIsoToShortDmy(toIso)})`);
+        setCells(next);
+        recordHistory({
+          category: 'CELL',
+          summary: `Moved ${agent.empName}'s Week Off (verbal): ${formatIsoToDmy(fromIso)} → ${formatIsoToDmy(toIso)}`,
+          details: `Note: ${cleanNote} · ${formatIsoToShortDmy(fromIso)} set to ${replacementWork}`,
+          targetAgentKey: k,
+          targetAgentName: agent.empName,
+          affectedDate: toIso,
+          changesCount: 2,
+          changes: [
+            { agentKey: k, agentName: agent.empName, iso: fromIso, oldVal: oldFrom || '—', newVal: replacementWork },
+            { agentKey: k, agentName: agent.empName, iso: toIso, oldVal: oldTo || '—', newVal: 'WO' }
+          ]
+        });
+        setLiveWoFromIso('');
+        setLiveWoToIso('');
+        setLiveWoNote('');
+        showToast(`Moved ${agent.empName}'s Week Off: ${formatIsoToShortDmy(fromIso)} → ${formatIsoToShortDmy(toIso)}.`);
+      }, [pushUndo, recordHistory, showToast]);
 
       const handleApplyDraft = useCallback((draft) => {
         if (!draft || !draft.cells) return;
@@ -2858,14 +3036,17 @@
         setSelectedMonthIso(draft.startIso.slice(0, 7));
         setRosterWeekStartIso(getMondayIso(draft.startIso));
         const analytics = computeDraftAnalytics(draft, rosterAgents, planMinHc);
+        const notesSuffix = planWoNotes.length
+          ? ` · Verbal WO changes: ${planWoNotes.map((n) => `${n.agentName} (${formatIsoToShortDmy(n.fromIso)}→${formatIsoToShortDmy(n.toIso)}: ${n.note})`).join(', ')}`
+          : '';
         recordHistory({
           category: 'PLAN',
           summary: `Applied Auto-Plan Draft (${draft.scopeLabel})`,
-          details: `${changedCount} shift(s) changed · Lowest: ${analytics.minDayHc} HC · Avg: ${analytics.avgDayHc} HC`,
+          details: `${changedCount} shift(s) changed · Lowest: ${analytics.minDayHc} HC · Avg: ${analytics.avgDayHc} HC${notesSuffix}`,
           affectedDate: draft.startIso, changesCount: changedCount, changes: diffList
         });
         showToast(`Applied Auto-Plan Draft · Lowest day: ${analytics.minDayHc} HC.`);
-      }, [rosterAgents, planMinHc, pushUndo, recordHistory, getAgentNameByKey, showToast]);
+      }, [rosterAgents, planMinHc, planWoNotes, pushUndo, recordHistory, getAgentNameByKey, showToast]);
 
       const handleAutoCaptureApplyNow = useCallback((customStartIso, customEndIso) => {
         const bounds = (customStartIso && customEndIso)
@@ -4187,13 +4368,27 @@
                   const isApplied = Boolean(simplePlanDraft && appliedDraftId === simplePlanDraft.id);
                   const allDraftIsos = getDatesInRange(bounds.startIso, bounds.endIso);
                   const previewIsos = allDraftIsos.slice(0, 62);
+                  const wkCapSlots = Math.max(0, Number(weekdayWoSlots) || 0) * 5 + Math.max(0, rosterAgents.length - Math.max(1, Number(weekendWorkingHc) || 4)) * 2;
+                  const wkNeedSlots = rosterAgents.length * 2;
+                  const hasCapOverflow = rosterAgents.length > 0 && wkCapSlots < wkNeedSlots;
+
+                  const effWoAgentKey = rosterAgents.some((a) => getAgentKey(a) === woMoveAgentKey)
+                    ? woMoveAgentKey
+                    : (rosterAgents[0] ? getAgentKey(rosterAgents[0]) : '');
+                  const effWoCells = (simplePlanDraft && simplePlanDraft.cells && simplePlanDraft.cells[effWoAgentKey]) || {};
+                  const effAgentWoIsos = previewIsos.filter((iso) => effWoCells[iso] === 'WO');
+                  const effAgentWorkIsos = previewIsos.filter((iso) => effWoCells[iso] && effWoCells[iso] !== 'WO');
+                  const effFromIso = effAgentWoIsos.includes(woMoveFromIso) ? woMoveFromIso : (effAgentWoIsos[0] || '');
+                  const effToIso = effAgentWorkIsos.includes(woMoveToIso) ? woMoveToIso : (effAgentWorkIsos[0] || '');
+                  const manualOverrideCount = Object.values(planManualOverrides || {}).reduce((acc, m) => acc + Object.keys(m || {}).length, 0);
+                  const expectedWoForRange = Math.max(1, Math.round((previewIsos.length / 7) * 2));
 
                   return (
                     <div className="space-y-4">
                       <div className={`rounded-3xl border p-5 space-y-4 shadow-sm ${cardCls}`}>
                         <div>
                           <h2 className="text-xl font-black">Auto-Plan</h2>
-                          <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Pick start/end dates, set weekday WO slots &amp; weekend working HC, and apply the single draft below.</p>
+                          <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Pick start/end dates, set weekday WO slots &amp; weekend working HC, tweak any verbal Week Off below, and apply the draft.</p>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
@@ -4218,6 +4413,12 @@
                             <input type="number" min="1" max={Math.max(1, rosterAgents.length)} value={weekendWorkingHc} onChange={(e) => setWeekendWorkingHc(Math.max(1, Number(e.target.value) || 4))} className={`w-full px-3 py-2 rounded-xl border font-bold tabular-nums ${inputCls}`} />
                           </label>
                         </div>
+
+                        {hasCapOverflow && (
+                          <div className={`rounded-2xl border px-3.5 py-2 text-[11px] font-semibold ${isDark ? 'bg-amber-500/10 border-amber-500/30 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+                            <strong>Note:</strong> {rosterAgents.length} agents × 2 WO = <strong>{wkNeedSlots} WO slots/week</strong>, but your current caps allow only <strong>{wkCapSlots}</strong> ({weekdayWoSlots}×5 weekdays + {Math.max(0, rosterAgents.length - weekendWorkingHc)}×2 weekends). Extra WOs spill onto Mon–Fri so every agent still receives 2 Week Offs.
+                          </div>
+                        )}
                       </div>
 
                       {simplePlanDraft && stats && (
@@ -4232,19 +4433,87 @@
                                 <span className={`px-2 py-0.5 rounded-lg border ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>Lowest: {stats.minDayHc} HC</span>
                                 <span className={`px-2 py-0.5 rounded-lg border ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>Avg: {stats.avgDayHc} HC</span>
                                 <span className={`px-2 py-0.5 rounded-lg border ${stats.daysBelowMin > 0 ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 text-amber-800 dark:text-amber-200' : 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 text-emerald-800 dark:text-emerald-200'}`}>Weekdays below {planMinHc}: {stats.daysBelowMin}</span>
+                                {manualOverrideCount > 0 && (
+                                  <span className="px-2 py-0.5 rounded-lg border bg-indigo-50 dark:bg-indigo-500/20 border-indigo-300 dark:border-indigo-500/40 text-indigo-800 dark:text-indigo-200">Manual overrides: {manualOverrideCount}</span>
+                                )}
                               </div>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
+                              {manualOverrideCount > 0 && (
+                                <button type="button" onClick={handleResetPlanManual} className={`px-3 py-2 rounded-xl border text-xs font-extrabold ${btnSec}`}>Reset Manual</button>
+                              )}
                               <button type="button" onClick={() => setPlanSeed((s) => s + 1)} className={`px-3 py-2 rounded-xl border text-xs font-extrabold ${btnSec}`}>↻ Shuffle</button>
                               <button type="button" onClick={() => handleApplyDraft(simplePlanDraft)} className={`px-4 py-2 rounded-xl text-xs font-extrabold text-white shadow-sm ${isApplied ? 'bg-emerald-600' : 'bg-indigo-600 hover:bg-indigo-500'}`}>{isApplied ? 'Applied ✓' : 'Apply Draft to Roster'}</button>
                             </div>
+                          </div>
+
+                          {/* Quick Change Agent Week Off (Verbal Request) Bar */}
+                          <div className={`px-5 py-3 border-b space-y-2.5 text-xs ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50/80 border-slate-200'}`}>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-extrabold text-[11px] uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Change Agent Week Off (Verbal)</span>
+                              <span className={`text-[10px] font-semibold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Tip: Or click any shift pill below to toggle WO ↔ Working (auto-rebalances M/C).</span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                              <label className="sm:col-span-3 space-y-1">
+                                <span className="text-[10px] font-bold opacity-75 block">Agent</span>
+                                <select value={effWoAgentKey} onChange={(e) => { setWoMoveAgentKey(e.target.value); setWoMoveFromIso(''); setWoMoveToIso(''); }} className={`w-full px-2.5 py-1.5 rounded-xl border font-bold ${inputCls}`}>
+                                  {rosterAgents.map((a) => <option key={getAgentKey(a)} value={getAgentKey(a)}>{a.empName}</option>)}
+                                </select>
+                              </label>
+                              <label className="sm:col-span-2 space-y-1">
+                                <span className="text-[10px] font-bold opacity-75 block">Move WO From</span>
+                                <select value={effFromIso} onChange={(e) => setWoMoveFromIso(e.target.value)} className={`w-full px-2.5 py-1.5 rounded-xl border font-bold tabular-nums ${inputCls}`}>
+                                  {effAgentWoIsos.length === 0 ? <option value="">No WO</option> : effAgentWoIsos.map((iso) => {
+                                    const dt = parseIsoUtc(iso);
+                                    return <option key={iso} value={iso}>{DAY_SHORT[dt.getUTCDay()]} {formatIsoToPortalDate(iso)}</option>;
+                                  })}
+                                </select>
+                              </label>
+                              <label className="sm:col-span-3 space-y-1">
+                                <span className="text-[10px] font-bold opacity-75 block">To New WO Day</span>
+                                <select value={effToIso} onChange={(e) => setWoMoveToIso(e.target.value)} className={`w-full px-2.5 py-1.5 rounded-xl border font-bold tabular-nums ${inputCls}`}>
+                                  {effAgentWorkIsos.length === 0 ? <option value="">No working day</option> : effAgentWorkIsos.map((iso) => {
+                                    const dt = parseIsoUtc(iso);
+                                    const dIdx = previewIsos.indexOf(iso);
+                                    const curHc = dIdx >= 0 && stats.perDay[dIdx] ? stats.perDay[dIdx].hc : 0;
+                                    return <option key={iso} value={iso}>{DAY_SHORT[dt.getUTCDay()]} {formatIsoToPortalDate(iso)} ({curHc}→{Math.max(0, curHc - 1)} HC)</option>;
+                                  })}
+                                </select>
+                              </label>
+                              <label className="sm:col-span-2 space-y-1">
+                                <span className="text-[10px] font-bold opacity-75 block">Note (optional)</span>
+                                <input type="text" value={woMoveReason} onChange={(e) => setWoMoveReason(e.target.value)} placeholder="e.g. Verbal req" className={`w-full px-2.5 py-1.5 rounded-xl border ${inputCls}`} />
+                              </label>
+                              <div className="sm:col-span-2">
+                                <button
+                                  type="button"
+                                  disabled={!effWoAgentKey || !effFromIso || !effToIso}
+                                  onClick={() => handleMoveDraftWo(effWoAgentKey, effFromIso, effToIso, woMoveReason)}
+                                  className="w-full py-1.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-extrabold"
+                                >
+                                  Move WO
+                                </button>
+                              </div>
+                            </div>
+
+                            {planWoNotes.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                {planWoNotes.map((nt) => (
+                                  <span key={nt.id} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold ${isDark ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-200' : 'bg-indigo-50 border-indigo-200 text-indigo-900'}`}>
+                                    <span>{nt.agentName}: <strong>{formatIsoToShortDmy(nt.fromIso)} → {formatIsoToShortDmy(nt.toIso)}</strong></span>
+                                    {nt.note && <span className="opacity-70">({nt.note})</span>}
+                                    <button type="button" onClick={() => handleRemovePlanWoNote(nt)} title="Undo this WO swap" className="text-red-500 font-black hover:opacity-75">✕</button>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
 
                           <div className="overflow-x-auto nice-scroll">
                             <table className="w-full min-w-[680px] text-left border-collapse text-xs">
                               <thead>
                                 <tr className={`border-b text-[10px] ${isDark ? 'bg-slate-800/60 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
-                                  <th className="py-2.5 px-4 font-extrabold uppercase tracking-wider w-[180px] sticky left-0 z-10 bg-inherit">Agent</th>
+                                  <th className="py-2.5 px-4 font-extrabold uppercase tracking-wider w-[200px] sticky left-0 z-10 bg-inherit">Agent (WO)</th>
                                   {previewIsos.map((iso) => {
                                     const dt = parseIsoUtc(iso);
                                     const isWknd = dt.getUTCDay() === 0 || dt.getUTCDay() === 6;
@@ -4260,17 +4529,32 @@
                               <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-100'}`}>
                                 {rosterAgents.map((ag) => {
                                   const k = getAgentKey(ag);
+                                  const agentWoCnt = previewIsos.filter((iso) => simplePlanDraft.cells[k] && simplePlanDraft.cells[k][iso] === 'WO').length;
+                                  const woBalanced = agentWoCnt === expectedWoForRange;
                                   return (
                                     <tr key={k}>
-                                      <td className={`py-2 px-4 sticky left-0 z-10 font-extrabold text-[11px] whitespace-nowrap ${isDark ? 'bg-slate-900' : 'bg-white'}`}>{ag.empName}</td>
+                                      <td className={`py-2 px-4 sticky left-0 z-10 font-extrabold text-[11px] whitespace-nowrap ${isDark ? 'bg-slate-900' : 'bg-white'}`}>
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span>{ag.empName}</span>
+                                          <span className={`px-1.5 py-0.5 rounded-md text-[9px] font-black tabular-nums ${woBalanced ? (isDark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-50 text-emerald-800') : (isDark ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-100 text-amber-900')}`}>
+                                            {agentWoCnt} WO
+                                          </span>
+                                        </div>
+                                      </td>
                                       {previewIsos.map((iso) => {
                                         const code = String((simplePlanDraft.cells[k] && simplePlanDraft.cells[k][iso]) || '').toUpperCase();
                                         const meta = getShiftMeta(code);
+                                        const isOverridden = Boolean(planManualOverrides[k] && planManualOverrides[k][iso]);
                                         return (
                                           <td key={iso} className={`py-1.5 px-1 text-center border-l ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
-                                            <span className={`inline-block w-full max-w-[48px] px-1 py-1 rounded-lg border text-[10px] font-black ${meta ? (isDark ? meta.badgeDark : meta.badgeLight) : ''}`}>
-                                              {code || '—'}
-                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleToggleDraftCellWo(k, iso)}
+                                              title={`${ag.empName} · ${formatIsoToDmy(iso)} (${code || 'Blank'})${isOverridden ? ' · Manual verbal override' : ''} — Click to toggle WO ↔ Working`}
+                                              className={`inline-block w-full max-w-[48px] px-1 py-1 rounded-lg border text-[10px] font-black cursor-pointer transition hover:scale-105 ${meta ? (isDark ? meta.badgeDark : meta.badgeLight) : ''} ${isOverridden ? 'ring-2 ring-indigo-500' : ''}`}
+                                            >
+                                              {code || '—'}{isOverridden ? '•' : ''}
+                                            </button>
                                           </td>
                                         );
                                       })}
@@ -4729,11 +5013,17 @@
           {activeDateAgent && (() => {
             const k = getAgentKey(activeDateAgent);
             const groups = { M: [], C: [], WO: [], SL: [], PL: [], TR: [], MH: [], OH: [] };
+            const agWoIsos = [];
+            const agWorkIsos = [];
             monthIsos.forEach((iso) => {
               const c = String((cells[k] && cells[k][iso]) || '').toUpperCase();
-              if (c === 'M' || c === 'P' || c === 'HD') groups.M.push(formatIsoToDmy(iso));
+              if (c === 'M' || c === 'P' || c === 'HD') { groups.M.push(formatIsoToDmy(iso)); agWorkIsos.push(iso); }
+              else if (c === 'C') { groups.C.push(formatIsoToDmy(iso)); agWorkIsos.push(iso); }
+              else if (c === 'WO') { groups.WO.push(formatIsoToDmy(iso)); agWoIsos.push(iso); }
               else if (groups[c]) groups[c].push(formatIsoToDmy(iso));
             });
+            const effLiveFrom = agWoIsos.includes(liveWoFromIso) ? liveWoFromIso : (agWoIsos[0] || '');
+            const effLiveTo = agWorkIsos.includes(liveWoToIso) ? liveWoToIso : (agWorkIsos[0] || '');
             return (
               <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setActiveDateAgent(null)}>
                 <div onClick={(e) => e.stopPropagation()} className={`max-w-xl w-full max-h-[88vh] overflow-y-auto nice-scroll rounded-3xl border p-6 space-y-4 shadow-2xl text-xs ${cardCls}`}>
@@ -4751,6 +5041,37 @@
                     <span className="font-black text-sm">{getMonthLabel(selectedMonthIso)}</span>
                     <button type="button" onClick={() => setSelectedMonthIso((m) => shiftMonthIso(m, 1))} className={`px-2.5 py-1 rounded-lg border font-extrabold ${btnSec}`}>→</button>
                   </div>
+                  {isAdminUnlocked && (
+                    <div className={`rounded-2xl border p-3 space-y-2 ${isDark ? 'bg-indigo-500/10 border-indigo-500/30' : 'bg-indigo-50/70 border-indigo-200'}`}>
+                      <div className="font-extrabold text-[11px] text-indigo-700 dark:text-indigo-300">Move Week Off (Live Roster · Verbal)</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                        <label className="sm:col-span-3 space-y-1">
+                          <span className="text-[10px] font-bold opacity-75 block">From WO</span>
+                          <select value={effLiveFrom} onChange={(e) => setLiveWoFromIso(e.target.value)} className={`w-full px-2 py-1.5 rounded-xl border font-bold tabular-nums ${inputCls}`}>
+                            {agWoIsos.length === 0 ? <option value="">No WO</option> : agWoIsos.map((iso) => <option key={iso} value={iso}>{DAY_SHORT[parseIsoUtc(iso).getUTCDay()]} {formatIsoToPortalDate(iso)}</option>)}
+                          </select>
+                        </label>
+                        <label className="sm:col-span-3 space-y-1">
+                          <span className="text-[10px] font-bold opacity-75 block">To Day</span>
+                          <select value={effLiveTo} onChange={(e) => setLiveWoToIso(e.target.value)} className={`w-full px-2 py-1.5 rounded-xl border font-bold tabular-nums ${inputCls}`}>
+                            {agWorkIsos.length === 0 ? <option value="">No work day</option> : agWorkIsos.map((iso) => <option key={iso} value={iso}>{DAY_SHORT[parseIsoUtc(iso).getUTCDay()]} {formatIsoToPortalDate(iso)}</option>)}
+                          </select>
+                        </label>
+                        <label className="sm:col-span-4 space-y-1">
+                          <span className="text-[10px] font-bold opacity-75 block">Note</span>
+                          <input type="text" value={liveWoNote} onChange={(e) => setLiveWoNote(e.target.value)} placeholder="e.g. Verbal req" className={`w-full px-2 py-1.5 rounded-xl border ${inputCls}`} />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={!effLiveFrom || !effLiveTo}
+                          onClick={() => handleMoveLiveAgentWo(activeDateAgent, effLiveFrom, effLiveTo, liveWoNote)}
+                          className="sm:col-span-2 py-1.5 px-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-extrabold"
+                        >
+                          Swap
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {Object.entries(groups).map(([code, items]) => (
                       <div key={code} className={`rounded-2xl border p-3 ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
