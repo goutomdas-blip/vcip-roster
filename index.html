@@ -119,7 +119,7 @@
        - Exact 13 uploaded 2027 Mandatory Holidays only (no guessed defaults)
        - Read-only Holiday Calendar (List + 12-Month Grid) in Agent View Mode
        - Simplified single-draft Auto-Plan (Start/End dates, weekday/weekend WO caps,
-         inline & approved WO requests locked as WO•, full table preview)
+         full table preview)
        - Edit Pending requests in both Agent & Admin views
        - Admin-only Change History audit log with Old -> New diffs & CSV export
        - Safe BADGES_ONLY holiday sync default + pre-hire/WO/SL/PL protection
@@ -662,7 +662,7 @@
       return { hc, makers: hc - 1, checkers: 1 };
     }
 
-    function generateBalancedScheduleForRange(rosterAgents, startIso, endIso, weekdayWoSlots = 2, weekendWorkingHc = 4, seed = 0, lockedWoMap = {}) {
+    function generateBalancedScheduleForRange(rosterAgents, startIso, endIso, weekdayWoSlots = 2, weekendWorkingHc = 4, seed = 0) {
       const agentsClean = (rosterAgents || []).filter((a) => a && a.inRoster !== false);
       const n = agentsClean.length;
       if (!n || !startIso || !endIso) return {};
@@ -683,17 +683,7 @@
       const offCount = {};
       isos.forEach((iso) => { offCount[iso] = 0; });
 
-      // Pass 1: Lock requested WO dates first
-      isos.forEach((iso) => {
-        keys.forEach((k) => {
-          if (lockedWoMap[k] && lockedWoMap[k].has(iso)) {
-            pinnedWo[k].add(iso);
-            offCount[iso]++;
-          }
-        });
-      });
-
-      // Pass 2: Assign remaining weekly WOs (target 2 WO per agent per full week)
+      // Assign weekly WOs (target 2 WO per agent per full week)
       let wkStart = getMondayIso(startIso);
       const sd = Number(seed) || 0;
       let w = 0;
@@ -1620,7 +1610,7 @@
       rosterAgents, cells, currentViewerKey, isAdmin, isDark,
       minHc, holidaysMap, onOpenHolidaySchedule, onRestoreDateBaseline,
       onCellChange, onClickAgentName, onOpenFillWeek, onRemoveWeek, onPublishNew,
-      onAddWoRequest, lastChangeEntry, onViewHistory
+      lastChangeEntry, onViewHistory
     }) {
       const [confirmRemove, setConfirmRemove] = useState(false);
 
@@ -1657,11 +1647,6 @@
             </div>
             {isAdmin && (
               <div className="flex flex-wrap items-center gap-1.5">
-                {onAddWoRequest && (
-                  <button type="button" onClick={onAddWoRequest} className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700' : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'}`}>
-                    + WO Request
-                  </button>
-                )}
                 {onOpenFillWeek && (
                   <button type="button" onClick={onOpenFillWeek} className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold">
                     + Fill Blank Week
@@ -2324,7 +2309,7 @@
       });
       const [requests, setRequests] = useState(() => {
         const saved = safeParseJson(localStorage.getItem(STORAGE_KEYS.REQUESTS), []);
-        return Array.isArray(saved) ? saved.filter((r) => r && !REMOVED_EMP_IDS.has(String(r.agentKey || '').toUpperCase())) : [];
+        return Array.isArray(saved) ? saved.filter((r) => r && r.type !== 'WO' && !REMOVED_EMP_IDS.has(String(r.agentKey || '').toUpperCase())) : [];
       });
       const [sharedPasscode, setSharedPasscode] = useState(() => localStorage.getItem(STORAGE_KEYS.PASSCODE) || DEFAULT_ADMIN_PASSCODE);
       const [sheetUrl, setSheetUrl] = useState(() => localStorage.getItem(STORAGE_KEYS.SHEET_URL) || '');
@@ -2424,13 +2409,8 @@
       const [planMinHc, setPlanMinHc] = useState(6);
       const [weekdayWoSlots, setWeekdayWoSlots] = useState(2); // Mon–Fri max off slots (5 working of 7)
       const [weekendWorkingHc, setWeekendWorkingHc] = useState(4); // Sat–Sun working HC target (3 off of 7)
-      const [planIncludePendingWo, setPlanIncludePendingWo] = useState(true);
       const [planSeed, setPlanSeed] = useState(0);
       const [appliedDraftId, setAppliedDraftId] = useState('');
-      const [planWoAgentKey, setPlanWoAgentKey] = useState('');
-      const [planWoFromIso, setPlanWoFromIso] = useState(() => getMondayIso(addDaysIso(istNow.iso, 7)));
-      const [planWoToIso, setPlanWoToIso] = useState(() => getMondayIso(addDaysIso(istNow.iso, 7)));
-      const [planWoReason, setPlanWoReason] = useState('');
 
       // Auto-Capture HC settings (for Roster tab quick capture)
       const [wkndAutoCapture] = useState(() => localStorage.getItem(STORAGE_KEYS.PLAN_WKND_AUTO_CAPTURE) !== '0');
@@ -2814,7 +2794,7 @@
 
       const handleQuickFillBlankWeek = useCallback((monIso) => {
         const endIso = addDaysIso(monIso, 6);
-        const draftCells = generateBalancedScheduleForRange(rosterAgents, monIso, endIso, weekdayWoSlots, weekendWorkingHc, planSeed, {});
+        const draftCells = generateBalancedScheduleForRange(rosterAgents, monIso, endIso, weekdayWoSlots, weekendWorkingHc, planSeed);
         const next = JSON.parse(JSON.stringify(cellsRef.current || {}));
         const diffList = []; let filledCount = 0;
         rosterAgents.forEach((a) => {
@@ -2846,83 +2826,15 @@
         return { startIso: start, endIso: end, days, scopeLabel: `${formatIsoToDmy(start)} – ${formatIsoToDmy(end)} (${days} day${days === 1 ? '' : 's'})` };
       }, [planStartIso, planEndIso, istNow.iso]);
 
-      const planWoRequests = useMemo(() => {
-        const { startIso, endIso } = resolvePlanDateBounds();
-        return requests.filter((r) => {
-          if (!r || r.type !== 'WO' || r.status === 'Rejected') return false;
-          if (!planIncludePendingWo && r.status === 'Pending') return false;
-          return r.toIso >= startIso && r.fromIso <= endIso;
-        });
-      }, [requests, resolvePlanDateBounds, planIncludePendingWo]);
-
-      const woRequestMap = useMemo(() => {
-        const { startIso, endIso } = resolvePlanDateBounds();
-        const map = {};
-        planWoRequests.forEach((r) => {
-          const k = String(r.agentKey || '').toUpperCase();
-          if (!k) return;
-          if (!map[k]) map[k] = new Set();
-          getDatesInRange(r.fromIso, r.toIso).forEach((iso) => {
-            if (iso >= startIso && iso <= endIso) map[k].add(iso);
-          });
-        });
-        return map;
-      }, [planWoRequests, resolvePlanDateBounds]);
-
-      const planLockedWoCount = useMemo(() => Object.values(woRequestMap).reduce((acc, s) => acc + s.size, 0), [woRequestMap]);
-
       const simplePlanDraft = useMemo(() => {
         const { startIso, endIso, scopeLabel } = resolvePlanDateBounds();
         if (!rosterAgents.length) return null;
-        const draftCells = generateBalancedScheduleForRange(rosterAgents, startIso, endIso, weekdayWoSlots, weekendWorkingHc, planSeed, woRequestMap);
+        const draftCells = generateBalancedScheduleForRange(rosterAgents, startIso, endIso, weekdayWoSlots, weekendWorkingHc, planSeed);
         return {
-          id: `simple-${startIso}-${endIso}-${weekdayWoSlots}-${weekendWorkingHc}-${planLockedWoCount}-${planSeed}`,
+          id: `simple-${startIso}-${endIso}-${weekdayWoSlots}-${weekendWorkingHc}-${planSeed}`,
           startIso, endIso, scopeLabel, cells: draftCells
         };
-      }, [resolvePlanDateBounds, rosterAgents, weekdayWoSlots, weekendWorkingHc, planSeed, woRequestMap, planLockedWoCount]);
-
-      const handleAddPlanWoRequest = (e) => {
-        e.preventDefault();
-        const chosenKey = rosterAgents.some((a) => getAgentKey(a) === planWoAgentKey) ? planWoAgentKey : (rosterAgents[0] ? getAgentKey(rosterAgents[0]) : '');
-        const actor = rosterAgents.find((a) => getAgentKey(a) === chosenKey);
-        if (!actor) { showToast('Select a valid agent.'); return; }
-        if (!planWoFromIso || !planWoToIso || planWoToIso < planWoFromIso) { showToast('Check the Week Off date range.'); return; }
-        const item = {
-          id: `REQ-${Date.now()}`,
-          createdAt: `${istNow.dmy} ${istNow.timeStr.slice(0, 5)} IST`,
-          type: 'WO',
-          agentKey: getAgentKey(actor),
-          agentName: actor.empName,
-          fromIso: planWoFromIso,
-          toIso: planWoToIso,
-          swapWithKey: '',
-          swapWithName: '',
-          reason: planWoReason.trim() || 'WO (Week Off) request',
-          submittedBy: loggedInAdmin ? `${loggedInAdmin.empName} (Admin)` : '',
-          status: 'Pending'
-        };
-        setRequests((prev) => [item, ...prev]);
-        setPlanIncludePendingWo(true);
-        setPlanWoReason('');
-        recordHistory({
-          category: 'REQUEST',
-          summary: `Added WO (Week Off) request for ${actor.empName} in Auto-Plan`,
-          details: `${formatIsoToDmy(planWoFromIso)} – ${formatIsoToDmy(planWoToIso)} · ${item.reason}`,
-          targetAgentKey: getAgentKey(actor), targetAgentName: actor.empName, affectedDate: planWoFromIso
-        });
-        showToast(`Added WO request for ${actor.empName} — locked as WO• in Draft Preview.`);
-      };
-
-      const handleRemovePlanWoRequest = (req) => {
-        setRequests((prev) => prev.filter((r) => r.id !== req.id));
-        recordHistory({
-          category: 'REQUEST',
-          summary: `Removed WO request for ${req.agentName}`,
-          details: `${formatIsoToDmy(req.fromIso)} – ${formatIsoToDmy(req.toIso)}`,
-          targetAgentKey: req.agentKey, targetAgentName: req.agentName, affectedDate: req.fromIso
-        });
-        showToast(`Removed WO request for ${req.agentName}.`);
-      };
+      }, [resolvePlanDateBounds, rosterAgents, weekdayWoSlots, weekendWorkingHc, planSeed]);
 
       const handleApplyDraft = useCallback((draft) => {
         if (!draft || !draft.cells) return;
@@ -2943,22 +2855,17 @@
         setCells(next);
         setAppliedDraftId(draft.id);
 
-        const pendingWoIds = new Set(planWoRequests.filter((r) => r.status === 'Pending').map((r) => r.id));
-        if (pendingWoIds.size > 0) {
-          setRequests((prev) => prev.map((r) => pendingWoIds.has(r.id) ? { ...r, status: 'Approved' } : r));
-        }
-
         setSelectedMonthIso(draft.startIso.slice(0, 7));
         setRosterWeekStartIso(getMondayIso(draft.startIso));
         const analytics = computeDraftAnalytics(draft, rosterAgents, planMinHc);
         recordHistory({
           category: 'PLAN',
           summary: `Applied Auto-Plan Draft (${draft.scopeLabel})`,
-          details: `${changedCount} shift(s) changed · Lowest: ${analytics.minDayHc} HC · Avg: ${analytics.avgDayHc} HC${pendingWoIds.size ? ` · ${pendingWoIds.size} WO req approved` : ''}`,
+          details: `${changedCount} shift(s) changed · Lowest: ${analytics.minDayHc} HC · Avg: ${analytics.avgDayHc} HC`,
           affectedDate: draft.startIso, changesCount: changedCount, changes: diffList
         });
         showToast(`Applied Auto-Plan Draft · Lowest day: ${analytics.minDayHc} HC.`);
-      }, [rosterAgents, planMinHc, planWoRequests, pushUndo, recordHistory, getAgentNameByKey, showToast]);
+      }, [rosterAgents, planMinHc, pushUndo, recordHistory, getAgentNameByKey, showToast]);
 
       const handleAutoCaptureApplyNow = useCallback((customStartIso, customEndIso) => {
         const bounds = (customStartIso && customEndIso)
@@ -3215,7 +3122,7 @@
           await handleAutoFetchHolidays(yr, { applyToRoster: true, syncMode: yearlyAutoSyncMode === 'BADGES_ONLY' ? 'BLANKS_MH_OH' : yearlyAutoSyncMode });
           return;
         }
-        const draftCells = generateBalancedScheduleForRange(rosterAgents, `${yr}-01-01`, `${yr}-12-31`, weekdayWoSlots, weekendWorkingHc, planSeed, {});
+        const draftCells = generateBalancedScheduleForRange(rosterAgents, `${yr}-01-01`, `${yr}-12-31`, weekdayWoSlots, weekendWorkingHc, planSeed);
         const next = JSON.parse(JSON.stringify(cellsRef.current || {}));
         let changed = 0;
         rosterAgents.forEach((a) => {
@@ -3405,8 +3312,8 @@
         }
       };
 
-      /* --------------------- Leave / WO / Swap Requests (Create + Edit) --------------------- */
-      const openRequestModal = (type = 'WO', forAgent = null) => {
+      /* --------------------- Leave / Swap Requests (Create + Edit) --------------------- */
+      const openRequestModal = (type = 'SL', forAgent = null) => {
         setReqType(type);
         const def = forAgent || loggedInAgent || rosterAgents[0];
         setReqAgentKey(def ? getAgentKey(def) : '');
@@ -3438,7 +3345,7 @@
         const next = JSON.parse(JSON.stringify(cellsRef.current || {}));
         const diffList = []; let changedCount = 0;
         if (!next[req.agentKey]) next[req.agentKey] = {};
-        if (req.type === 'SL' || req.type === 'PL' || req.type === 'WO') {
+        if (req.type === 'SL' || req.type === 'PL') {
           isos.forEach((iso) => {
             const oldVal = String(next[req.agentKey][iso] || '').toUpperCase();
             if (oldVal !== req.type) {
@@ -3469,7 +3376,7 @@
         if (reqType === 'Swap' && !swapTarget) { showToast('Select a valid teammate to swap with.'); return; }
         const isOnBehalf = Boolean(loggedInAdmin);
         const autoApproveNow = Boolean(isOnBehalf && reqAutoApprove && !editingRequestId);
-        const typeLabel = reqType === 'WO' ? 'WO (Week Off)' : reqType;
+        const typeLabel = reqType;
 
         if (editingRequestId) {
           setRequests((prev) => prev.map((r) => r.id === editingRequestId ? {
@@ -3844,7 +3751,6 @@
                       <button type="button" onClick={() => { const el = document.getElementById('agent-holiday-section'); if (el) el.scrollIntoView({ behavior: 'smooth' }); }} className={`px-3.5 py-2 rounded-xl border text-xs font-extrabold ${btnSec}`}>Holidays</button>
                       <button type="button" onClick={() => openRequestModal('SL', loggedInAgent)} className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold">+ SL Request</button>
                       <button type="button" onClick={() => openRequestModal('PL', loggedInAgent)} className="px-3.5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-yellow-950 text-xs font-extrabold">+ PL Request</button>
-                      <button type="button" onClick={() => openRequestModal('WO', loggedInAgent)} className="px-3.5 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-extrabold">+ WO Request</button>
                       <button type="button" onClick={() => openRequestModal('Swap', loggedInAgent)} className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold">+ Swap Shift</button>
                     </div>
                   </div>
@@ -3881,13 +3787,13 @@
                   <div className={`rounded-3xl border p-5 space-y-3 shadow-sm ${cardCls}`}>
                     <h3 className="text-base font-extrabold">My Requests ({myRequests.length})</h3>
                     {myRequests.length === 0 ? (
-                      <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>No requests submitted yet. Use + SL Request, + PL Request, + WO Request, or + Swap Shift above.</p>
+                      <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>No requests submitted yet. Use + SL Request, + PL Request, or + Swap Shift above.</p>
                     ) : (
                       <div className="space-y-2">
                         {myRequests.map((r) => (
                           <div key={r.id} className={`rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${isDark ? 'bg-slate-950/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                             <div>
-                              <span className="font-extrabold">{r.type === 'WO' ? 'WO (Week Off)' : r.type}</span> · <span className="tabular-nums">{formatIsoToDmy(r.fromIso)} – {formatIsoToDmy(r.toIso)}</span>
+                              <span className="font-extrabold">{r.type}</span> · <span className="tabular-nums">{formatIsoToDmy(r.fromIso)} – {formatIsoToDmy(r.toIso)}</span>
                               {r.swapWithName && <span> · Swap with <strong>{r.swapWithName}</strong></span>}
                               <div className="text-[11px] opacity-70 mt-0.5">{r.reason} · {r.createdAt}{r.submittedBy ? ` · Submitted by ${r.submittedBy}` : ''}</div>
                             </div>
@@ -3968,7 +3874,6 @@
                           { label: 'Yearly Calendar', cls: 'bg-fuchsia-500/15 border-fuchsia-500/30 text-fuchsia-700 dark:text-fuchsia-300', act: () => { setSelectedYear(holidayYear); setRosterViewMode('YEAR'); setActiveTab('Roster'); } },
                           { label: 'Holidays (MH/OH)', cls: 'bg-purple-500/15 border-purple-500/30 text-purple-700 dark:text-purple-300', act: () => setActiveTab('Holidays') },
                           { label: '+ SL Request', cls: 'bg-red-500/15 border-red-500/30 text-red-700 dark:text-red-300', act: () => openRequestModal('SL') },
-                          { label: '+ WO Request', cls: isDark ? 'bg-slate-700/60 border-slate-600 text-slate-200' : 'bg-slate-100 border-slate-300 text-slate-800', act: () => openRequestModal('WO') },
                           { label: 'Team & Admins', cls: 'bg-violet-500/15 border-violet-500/30 text-violet-700 dark:text-violet-300', act: () => setShowMembersModal(true) },
                           { label: 'History', cls: 'bg-teal-500/15 border-teal-500/30 text-teal-700 dark:text-teal-300', act: () => setActiveTab('History') }
                         ].map((p) => (
@@ -4117,7 +4022,7 @@
                     {rosterViewMode === 'YEAR' ? (
                       <YearlyCalendarBoard year={selectedYear} calendarYears={calendarYears} onChangeYear={(yr) => { setSelectedYear(yr); setHolidayYear(yr); setYearlySyncYear(yr); }} onAddYear={(yr) => handleAddCalendarYear(yr, true)} cells={cells} rosterAgents={rosterAgents} holidaysMap={holidaysMap} todayIso={istNow.iso} minHc={planMinHc} isDark={isDark} isFetching={isFetchingHolidays} yearlyAutoFetch={yearlyAutoFetch} onToggleAutoFetch={setYearlyAutoFetch} onAutoFetchYear={(yr) => handleAutoFetchHolidays(yr, { applyToRoster: true })} onOpenAddYearlyModal={() => { setYearlySyncYear(selectedYear); setShowYearlyCalModal(true); }} onJumpToMonth={(mIso) => { setSelectedMonthIso(mIso); setRosterViewMode('MONTH'); }} onJumpToDate={(iso) => { setSelectedMonthIso(iso.slice(0, 7)); setRosterWeekStartIso(getMondayIso(iso)); setRosterViewMode('WEEK'); }} onOpenHolidaySchedule={handleOpenHolidaySchedule} />
                     ) : rosterViewMode === 'WEEK' ? (
-                      <PublishedRosterBoard weekTitle={`Week · ${formatIsoToPortalDate(rosterWeekIsos[0])} to ${formatIsoToPortalDate(rosterWeekIsos[6])}`} weekIsos={rosterWeekIsos} publishedByLabel={publishedByLabel} publishedAtStr={lastSyncStr} rosterAgents={rosterAgents} cells={cells} currentViewerKey={loggedInAdmin && loggedInAdmin.inRoster !== false ? getAgentKey(loggedInAdmin) : ''} isAdmin={true} isDark={isDark} minHc={planMinHc} holidaysMap={holidaysMap} onOpenHolidaySchedule={handleOpenHolidaySchedule} onRestoreDateBaseline={handleRestoreDateFromBaseline} onCellChange={handleCellChange} onClickAgentName={(ag) => setActiveDateAgent(ag)} onOpenFillWeek={() => handleQuickFillBlankWeek(rosterWeekStartIso)} onRemoveWeek={() => handleClearWeek(rosterWeekIsos)} onAddWoRequest={() => openRequestModal('WO')} onPublishNew={() => { setPublishError(''); setShowPublishModal(true); }} lastChangeEntry={lastRosterChange} onViewHistory={() => setActiveTab('History')} />
+                      <PublishedRosterBoard weekTitle={`Week · ${formatIsoToPortalDate(rosterWeekIsos[0])} to ${formatIsoToPortalDate(rosterWeekIsos[6])}`} weekIsos={rosterWeekIsos} publishedByLabel={publishedByLabel} publishedAtStr={lastSyncStr} rosterAgents={rosterAgents} cells={cells} currentViewerKey={loggedInAdmin && loggedInAdmin.inRoster !== false ? getAgentKey(loggedInAdmin) : ''} isAdmin={true} isDark={isDark} minHc={planMinHc} holidaysMap={holidaysMap} onOpenHolidaySchedule={handleOpenHolidaySchedule} onRestoreDateBaseline={handleRestoreDateFromBaseline} onCellChange={handleCellChange} onClickAgentName={(ag) => setActiveDateAgent(ag)} onOpenFillWeek={() => handleQuickFillBlankWeek(rosterWeekStartIso)} onRemoveWeek={() => handleClearWeek(rosterWeekIsos)} onPublishNew={() => { setPublishError(''); setShowPublishModal(true); }} lastChangeEntry={lastRosterChange} onViewHistory={() => setActiveTab('History')} />
                     ) : (
                       <div className="space-y-4">
                         <MonthlyPagesBar selectedMonthIso={selectedMonthIso} onChangeMonthIso={setSelectedMonthIso} isDark={isDark} />
@@ -4282,14 +4187,13 @@
                   const isApplied = Boolean(simplePlanDraft && appliedDraftId === simplePlanDraft.id);
                   const allDraftIsos = getDatesInRange(bounds.startIso, bounds.endIso);
                   const previewIsos = allDraftIsos.slice(0, 62);
-                  const effWoAgentKey = rosterAgents.some((a) => getAgentKey(a) === planWoAgentKey) ? planWoAgentKey : (rosterAgents[0] ? getAgentKey(rosterAgents[0]) : '');
 
                   return (
                     <div className="space-y-4">
                       <div className={`rounded-3xl border p-5 space-y-4 shadow-sm ${cardCls}`}>
                         <div>
                           <h2 className="text-xl font-black">Auto-Plan</h2>
-                          <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Pick start/end dates, set weekday WO slots &amp; weekend working HC, add any Week Off requests, and apply the single draft below.</p>
+                          <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Pick start/end dates, set weekday WO slots &amp; weekend working HC, and apply the single draft below.</p>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
@@ -4313,49 +4217,6 @@
                             <span className="font-extrabold block">Weekend working HC</span>
                             <input type="number" min="1" max={Math.max(1, rosterAgents.length)} value={weekendWorkingHc} onChange={(e) => setWeekendWorkingHc(Math.max(1, Number(e.target.value) || 4))} className={`w-full px-3 py-2 rounded-xl border font-bold tabular-nums ${inputCls}`} />
                           </label>
-                        </div>
-
-                        {/* Quick Agent Buttons + Inline WO Request Form */}
-                        <div className={`rounded-2xl border p-3.5 space-y-3 text-xs ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <span className="font-extrabold">Week Off Requests</span>
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${planLockedWoCount > 0 ? 'bg-indigo-600 text-white' : (isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-200 text-slate-600')}`}>{planLockedWoCount} locked</span>
-                            </div>
-                            <label className="inline-flex items-center gap-1.5 text-[11px] font-bold cursor-pointer">
-                              <input type="checkbox" checked={planIncludePendingWo} onChange={(e) => setPlanIncludePendingWo(e.target.checked)} className="w-3.5 h-3.5 accent-indigo-600" />
-                              <span>Include Pending WO requests</span>
-                            </label>
-                          </div>
-
-                          <form onSubmit={handleAddPlanWoRequest} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                            <select value={effWoAgentKey} onChange={(e) => setPlanWoAgentKey(e.target.value)} className={`sm:col-span-3 px-2.5 py-2 rounded-xl border font-bold ${inputCls}`}>
-                              {rosterAgents.map((a) => <option key={getAgentKey(a)} value={getAgentKey(a)}>{a.empName}</option>)}
-                            </select>
-                            <input type="date" value={planWoFromIso} onChange={(e) => { if (!e.target.value) return; setPlanWoFromIso(e.target.value); if (planWoToIso < e.target.value) setPlanWoToIso(e.target.value); }} className={`sm:col-span-2 px-2.5 py-2 rounded-xl border font-bold ${inputCls}`} />
-                            <input type="date" value={planWoToIso} min={planWoFromIso} onChange={(e) => { if (e.target.value) setPlanWoToIso(e.target.value); }} className={`sm:col-span-2 px-2.5 py-2 rounded-xl border font-bold ${inputCls}`} />
-                            <input type="text" value={planWoReason} onChange={(e) => setPlanWoReason(e.target.value)} placeholder="Note (optional)" className={`sm:col-span-3 px-3 py-2 rounded-xl border ${inputCls}`} />
-                            <button type="submit" className="sm:col-span-2 px-3 py-2 rounded-xl bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 font-extrabold">+ Add WO</button>
-                          </form>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] font-bold opacity-65 mr-1">Or open modal for:</span>
-                            {rosterAgents.map((a) => (
-                              <button key={getAgentKey(a)} type="button" onClick={() => openRequestModal('WO', a)} className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${btnSec}`}>{a.empName}</button>
-                            ))}
-                          </div>
-
-                          {planWoRequests.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 pt-1">
-                              {planWoRequests.map((r) => (
-                                <span key={r.id} className={`inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full border text-[11px] font-bold ${r.status === 'Approved' ? (isDark ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200' : 'bg-emerald-50 border-emerald-300 text-emerald-900') : (isDark ? 'bg-indigo-500/15 border-indigo-500/35 text-indigo-200' : 'bg-indigo-50 border-indigo-300 text-indigo-900')}`}>
-                                  <span>{r.agentName} · {formatIsoToShortDmy(r.fromIso)}{r.toIso !== r.fromIso ? `–${formatIsoToShortDmy(r.toIso)}` : ''}</span>
-                                  <span className="text-[9px] font-black uppercase opacity-75">{r.status}</span>
-                                  <button type="button" onClick={() => handleRemovePlanWoRequest(r)} className="text-red-500 font-black px-0.5">×</button>
-                                </span>
-                              ))}
-                            </div>
-                          )}
                         </div>
                       </div>
 
@@ -4404,12 +4265,11 @@
                                       <td className={`py-2 px-4 sticky left-0 z-10 font-extrabold text-[11px] whitespace-nowrap ${isDark ? 'bg-slate-900' : 'bg-white'}`}>{ag.empName}</td>
                                       {previewIsos.map((iso) => {
                                         const code = String((simplePlanDraft.cells[k] && simplePlanDraft.cells[k][iso]) || '').toUpperCase();
-                                        const isReqWo = Boolean(woRequestMap[k] && woRequestMap[k].has(iso));
                                         const meta = getShiftMeta(code);
                                         return (
                                           <td key={iso} className={`py-1.5 px-1 text-center border-l ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
-                                            <span className={`inline-block w-full max-w-[48px] px-1 py-1 rounded-lg border text-[10px] font-black ${meta ? (isDark ? meta.badgeDark : meta.badgeLight) : ''} ${isReqWo ? 'ring-2 ring-indigo-500' : ''}`}>
-                                              {isReqWo ? 'WO•' : (code || '—')}
+                                            <span className={`inline-block w-full max-w-[48px] px-1 py-1 rounded-lg border text-[10px] font-black ${meta ? (isDark ? meta.badgeDark : meta.badgeLight) : ''}`}>
+                                              {code || '—'}
                                             </span>
                                           </td>
                                         );
@@ -4507,13 +4367,12 @@
                   <div className={`rounded-3xl border p-5 space-y-4 shadow-sm ${cardCls}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h2 className="text-xl font-black">Leave, Week Off &amp; Swap Requests ({requests.length})</h2>
-                        <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Submit or edit requests on behalf of any agent. Approving updates the Roster &amp; History.</p>
+                        <h2 className="text-xl font-black">Leave &amp; Swap Requests ({requests.length})</h2>
+                        <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Submit or edit SL, PL, or Swap requests on behalf of any agent. Approving updates the Roster &amp; History.</p>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         <button type="button" onClick={() => openRequestModal('SL')} className="px-3 py-1.5 rounded-xl bg-red-600 text-white text-xs font-extrabold">+ SL Request</button>
                         <button type="button" onClick={() => openRequestModal('PL')} className="px-3 py-1.5 rounded-xl bg-yellow-400 text-yellow-950 text-xs font-extrabold">+ PL Request</button>
-                        <button type="button" onClick={() => openRequestModal('WO')} className="px-3 py-1.5 rounded-xl bg-slate-700 text-white text-xs font-extrabold">+ WO Request</button>
                         <button type="button" onClick={() => openRequestModal('Swap')} className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-extrabold">+ Swap Shift</button>
                       </div>
                     </div>
@@ -4525,7 +4384,7 @@
                           <div key={r.id} className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 text-xs ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                             <div className="space-y-0.5">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${r.type === 'SL' ? 'bg-red-100 text-red-800 border-red-300' : r.type === 'PL' ? 'bg-yellow-100 text-yellow-900 border-yellow-400' : r.type === 'WO' ? 'bg-slate-200 text-slate-800 border-slate-300' : 'bg-indigo-100 text-indigo-800 border-indigo-300'}`}>{r.type === 'WO' ? 'WO · Week Off' : r.type}</span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${r.type === 'SL' ? 'bg-red-100 text-red-800 border-red-300' : r.type === 'PL' ? 'bg-yellow-100 text-yellow-900 border-yellow-400' : 'bg-indigo-100 text-indigo-800 border-indigo-300'}`}>{r.type}</span>
                                 <span className="font-extrabold">{r.agentName} ({r.agentKey})</span>
                                 <span className="tabular-nums opacity-75">{formatIsoToDmy(r.fromIso)} – {formatIsoToDmy(r.toIso)}</span>
                                 {r.swapWithName && <span>↔ <strong>{r.swapWithName}</strong></span>}
@@ -4804,9 +4663,9 @@
           {showRequestModal && (
             <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowRequestModal(false)}>
               <form onSubmit={handleSubmitRequest} onClick={(e) => e.stopPropagation()} className={`max-w-md w-full rounded-3xl border p-6 space-y-3.5 shadow-2xl text-xs ${cardCls}`}>
-                <h2 className="text-lg font-black">{editingRequestId ? 'Edit' : 'Submit'} {reqType === 'WO' ? 'WO (Week Off)' : reqType} Request</h2>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {['SL', 'PL', 'WO', 'Swap'].map((tp) => (
+                <h2 className="text-lg font-black">{editingRequestId ? 'Edit' : 'Submit'} {reqType} Request</h2>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {['SL', 'PL', 'Swap'].map((tp) => (
                     <button key={tp} type="button" onClick={() => setReqType(tp)} className={`py-2 rounded-xl font-extrabold border ${reqType === tp ? 'bg-indigo-600 text-white border-indigo-600' : btnSec}`}>{tp}</button>
                   ))}
                 </div>
@@ -4884,7 +4743,6 @@
                       <div><h2 className="text-lg font-black">{activeDateAgent.empName}</h2><div className="text-[11px] opacity-65">{k}{activeDateAgent.email ? ` · ${activeDateAgent.email}` : ''}</div></div>
                     </div>
                     <div className="flex gap-1.5">
-                      <button type="button" onClick={() => { const ag = activeDateAgent; setActiveDateAgent(null); openRequestModal('WO', ag); }} className="px-3 py-1 rounded-xl bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 font-extrabold">+ WO</button>
                       <button type="button" onClick={() => setActiveDateAgent(null)} className={`px-3 py-1 rounded-xl border font-bold ${btnSec}`}>Close</button>
                     </div>
                   </div>
