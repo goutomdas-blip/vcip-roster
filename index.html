@@ -330,6 +330,31 @@
       });
       return weeks;
     }
+    function groupIsosByWeek(isos) {
+      const groups = [];
+      let cur = null;
+      (isos || []).forEach((iso) => {
+        const mon = getMondayIso(iso);
+        if (!cur || cur.monIso !== mon) {
+          cur = { monIso: mon, label: `Week ${groups.length + 1}`, startIso: iso, endIso: iso, isos: [] };
+          groups.push(cur);
+        }
+        cur.isos.push(iso);
+        cur.endIso = iso;
+      });
+      return groups;
+    }
+    function classifyWoDates(sortedIsos) {
+      const list = Array.isArray(sortedIsos) ? sortedIsos.slice().sort() : [];
+      if (list.length === 0) return '';
+      if (list.length === 1) return '1 Day';
+      let allConsec = true;
+      for (let i = 1; i < list.length; i++) {
+        const diffDays = Math.round((parseIsoUtc(list[i]).getTime() - parseIsoUtc(list[i - 1]).getTime()) / 86400000);
+        if (diffDays !== 1) { allConsec = false; break; }
+      }
+      return allConsec ? 'Consecutive' : 'Split';
+    }
     function formatIsoToDmy(iso) {
       const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
       return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || '');
@@ -2432,21 +2457,36 @@
       const [woMoveFromIso, setWoMoveFromIso] = useState('');
       const [woMoveToIso, setWoMoveToIso] = useState('');
       const [woMoveReason, setWoMoveReason] = useState('');
-      // Live Roster verbal Week Off swap controls inside Agent Exact Dates modal
+      const [woEditMode, setWoEditMode] = useState('SET'); // SET (2 / Split) | MOVE (swap 1)
+      const [woPickStyle, setWoPickStyle] = useState('SPLIT'); // SPLIT | CONSECUTIVE
+      const [woWeekScopeKey, setWoWeekScopeKey] = useState(''); // Monday ISO or 'ALL'
+      const [woSelectedDates, setWoSelectedDates] = useState([]);
+      const [woReplaceWeek, setWoReplaceWeek] = useState(true);
+      const [woCustomDateInput, setWoCustomDateInput] = useState('');
+      // Live Roster verbal Week Off swap / multi-date controls inside Agent Exact Dates modal
       const [liveWoFromIso, setLiveWoFromIso] = useState('');
       const [liveWoToIso, setLiveWoToIso] = useState('');
       const [liveWoNote, setLiveWoNote] = useState('');
-
-      // Auto-Capture HC settings (for Roster tab quick capture)
-      const [wkndAutoCapture] = useState(() => localStorage.getItem(STORAGE_KEYS.PLAN_WKND_AUTO_CAPTURE) !== '0');
-      const [wkndMinHc] = useState(() => Number(localStorage.getItem(STORAGE_KEYS.PLAN_WKND_MIN_HC)) || 3);
-      const [wkndMaxHc] = useState(() => Number(localStorage.getItem(STORAGE_KEYS.PLAN_WKND_MAX_HC)) || 4);
-      const [autoCaptureScope] = useState(() => localStorage.getItem(STORAGE_KEYS.PLAN_AUTO_CAPTURE_SCOPE) || 'WEEKEND');
-      const [holidayMinHc] = useState(() => Number(localStorage.getItem(STORAGE_KEYS.PLAN_HOLIDAY_MIN_HC)) || 3);
-
-      // Holiday & Yearly Calendar State
+      const [liveWoMode, setLiveWoMode] = useState('SET'); // SET | MOVE
+      const [liveWoWeekKey, setLiveWoWeekKey] = useState('');
+      const [liveWoPickStyle, setLiveWoPickStyle] = useState('SPLIT'); // SPLIT | CONSECUTIVE
+      const [liveWoSelectedDates, setLiveWoSelectedDates] = useState([]);
+      const [liveWoReplaceWeek, setLiveWoReplaceWeek] = useState(true);
+      // Auto-Capture HC window & Holiday Calendar view state (restored after Week Off update)
+      const [wkndAutoCapture] = useState(() => {
+        try { return localStorage.getItem(STORAGE_KEYS.PLAN_WKND_AUTO_CAPTURE) !== '0'; } catch (e) { return true; }
+      });
+      const [wkndMinHc] = useState(() => {
+        try { return Math.max(1, Number(localStorage.getItem(STORAGE_KEYS.PLAN_WKND_MIN_HC)) || 3); } catch (e) { return 3; }
+      });
+      const [wkndMaxHc] = useState(() => {
+        try { return Math.max(1, Number(localStorage.getItem(STORAGE_KEYS.PLAN_WKND_MAX_HC)) || 4); } catch (e) { return 4; }
+      });
+      const [autoCaptureScope] = useState(() => {
+        try { return localStorage.getItem(STORAGE_KEYS.PLAN_AUTO_CAPTURE_SCOPE) || 'WEEKEND'; } catch (e) { return 'WEEKEND'; }
+      });
       const [holidayYear, setHolidayYear] = useState(2027);
-      const [holidaysViewMode, setHolidaysViewMode] = useState('CARDS');
+      const [holidaysViewMode, setHolidaysViewMode] = useState('CARDS'); // CARDS | YEAR
       const [isFetchingHolidays, setIsFetchingHolidays] = useState(false);
       const [customHolDate, setCustomHolDate] = useState('2027-01-15');
       const [customHolName, setCustomHolName] = useState('');
@@ -2943,8 +2983,17 @@
           return next;
         });
         setPlanWoNotes((prev) => [
-          { id: `WOCHG-${Date.now()}`, agentKey, agentName: agName, fromIso, toIso, note: cleanNote },
-          ...prev.filter((x) => !(x.agentKey === agentKey && x.fromIso === fromIso && x.toIso === toIso))
+          {
+            id: `WOCHG-${Date.now()}`,
+            kind: 'MOVE',
+            agentKey,
+            agentName: agName,
+            fromIso,
+            toIso,
+            note: cleanNote,
+            appliedIsos: [fromIso, toIso]
+          },
+          ...prev.filter((x) => !(x.kind !== 'SET' && x.agentKey === agentKey && x.fromIso === fromIso && x.toIso === toIso))
         ]);
         setWoMoveFromIso('');
         setWoMoveToIso('');
@@ -2953,13 +3002,61 @@
         showToast(`Moved ${agName}'s WO: ${formatIsoToShortDmy(fromIso)} → ${formatIsoToShortDmy(toIso)} (${cleanNote}).`);
       }, [getAgentNameByKey, showToast]);
 
+      // Set 2 consecutive or split Week Off dates for an agent inside Auto-Plan Draft Preview
+      const handleSetDraftWeekWos = useCallback((agentKey, scopeKey, scopeLabel, scopeIsos, chosenDates, replaceOthers, noteText) => {
+        const cleanDates = Array.from(new Set((chosenDates || []).filter((iso) => /^\d{4}-\d{2}-\d{2}$/.test(iso)))).sort();
+        if (!agentKey || !cleanDates.length) {
+          showToast('Select at least 1 Week Off date first.');
+          return;
+        }
+        const agName = getAgentNameByKey(agentKey);
+        const woStyle = classifyWoDates(cleanDates);
+        const cleanNote = String(noteText || '').trim() || 'Verbal request';
+        const chosenSet = new Set(cleanDates);
+        const targetIsos = replaceOthers ? Array.from(new Set((scopeIsos || []).concat(cleanDates))).sort() : cleanDates;
+
+        setPlanManualOverrides((prev) => {
+          const next = JSON.parse(JSON.stringify(prev || {}));
+          if (!next[agentKey]) next[agentKey] = {};
+          targetIsos.forEach((iso) => {
+            if (chosenSet.has(iso)) next[agentKey][iso] = 'WO';
+            else if (replaceOthers) next[agentKey][iso] = 'WORK';
+          });
+          return next;
+        });
+
+        setPlanWoNotes((prev) => [
+          {
+            id: `WOSET-${Date.now()}`,
+            kind: 'SET',
+            scopeKey,
+            scopeLabel,
+            agentKey,
+            agentName: agName,
+            dates: cleanDates,
+            replaceOthers: Boolean(replaceOthers),
+            woStyle,
+            note: cleanNote,
+            appliedIsos: targetIsos
+          },
+          ...prev.filter((x) => !(x.kind === 'SET' && x.agentKey === agentKey && x.scopeKey === scopeKey))
+        ]);
+        setWoSelectedDates([]);
+        setWoCustomDateInput('');
+        setWoMoveReason('');
+        setAppliedDraftId('');
+        showToast(`Set ${agName}'s WO (${woStyle}): ${cleanDates.map(formatIsoToShortDmy).join(', ')} · ${scopeLabel}.`);
+      }, [getAgentNameByKey, showToast]);
+
       const handleRemovePlanWoNote = useCallback((entry) => {
         if (!entry) return;
+        const removeIsos = Array.isArray(entry.appliedIsos) && entry.appliedIsos.length > 0
+          ? entry.appliedIsos
+          : [entry.fromIso, entry.toIso].filter(Boolean);
         setPlanManualOverrides((prev) => {
           const next = JSON.parse(JSON.stringify(prev || {}));
           if (next[entry.agentKey]) {
-            delete next[entry.agentKey][entry.fromIso];
-            delete next[entry.agentKey][entry.toIso];
+            removeIsos.forEach((iso) => { delete next[entry.agentKey][iso]; });
             if (Object.keys(next[entry.agentKey]).length === 0) delete next[entry.agentKey];
           }
           return next;
@@ -2971,6 +3068,8 @@
       const handleResetPlanManual = useCallback(() => {
         setPlanManualOverrides({});
         setPlanWoNotes([]);
+        setWoSelectedDates([]);
+        setWoCustomDateInput('');
         setAppliedDraftId('');
         showToast('Cleared manual verbal Week Off changes.');
       }, [showToast]);
@@ -3014,6 +3113,60 @@
         showToast(`Moved ${agent.empName}'s Week Off: ${formatIsoToShortDmy(fromIso)} → ${formatIsoToShortDmy(toIso)}.`);
       }, [pushUndo, recordHistory, showToast]);
 
+      // Set 2 consecutive or split Week Offs directly on the live Roster for a selected week
+      const handleSetLiveAgentWos = useCallback((agent, scopeLabel, scopeIsos, chosenDates, replaceWeek, noteText) => {
+        const k = getAgentKey(agent);
+        const cleanDates = Array.from(new Set((chosenDates || []).filter((iso) => /^\d{4}-\d{2}-\d{2}$/.test(iso)))).sort();
+        if (!k || !cleanDates.length) {
+          showToast('Pick at least 1 Week Off date.');
+          return;
+        }
+        const prevCells = cellsRef.current || {};
+        const next = JSON.parse(JSON.stringify(prevCells));
+        if (!next[k]) next[k] = {};
+        const chosenSet = new Set(cleanDates);
+        const woStyle = classifyWoDates(cleanDates);
+        const cleanNote = String(noteText || '').trim() || 'Verbal request';
+        const diffList = [];
+        let changedCount = 0;
+
+        const targetIsos = replaceWeek ? Array.from(new Set((scopeIsos || []).concat(cleanDates))).sort() : cleanDates;
+        targetIsos.forEach((iso) => {
+          const oldVal = String((prevCells[k] && prevCells[k][iso]) || '').toUpperCase();
+          if (chosenSet.has(iso)) {
+            if (oldVal !== 'WO') {
+              next[k][iso] = 'WO';
+              changedCount++;
+              if (diffList.length < 30) diffList.push({ agentKey: k, agentName: agent.empName, iso, oldVal: oldVal || '—', newVal: 'WO' });
+            }
+          } else if (replaceWeek && oldVal === 'WO') {
+            next[k][iso] = 'M';
+            changedCount++;
+            if (diffList.length < 30) diffList.push({ agentKey: k, agentName: agent.empName, iso, oldVal: 'WO', newVal: 'M' });
+          }
+        });
+
+        if (changedCount === 0) {
+          showToast(`${agent.empName} already has those Week Off date(s).`);
+          return;
+        }
+        pushUndo(`Set ${woStyle} WO for ${agent.empName} (${scopeLabel})`);
+        setCells(next);
+        recordHistory({
+          category: 'CELL',
+          summary: `Set ${agent.empName}'s ${woStyle} Week Off(s): ${cleanDates.map(formatIsoToDmy).join(', ')}`,
+          details: `${scopeLabel} · Note: ${cleanNote}${replaceWeek ? ' · Replaced other WOs in week' : ''}`,
+          targetAgentKey: k,
+          targetAgentName: agent.empName,
+          affectedDate: cleanDates[0],
+          changesCount: changedCount,
+          changes: diffList
+        });
+        setLiveWoSelectedDates([]);
+        setLiveWoNote('');
+        showToast(`Updated ${agent.empName}'s Week Offs (${woStyle}): ${cleanDates.map(formatIsoToShortDmy).join(', ')}.`);
+      }, [pushUndo, recordHistory, showToast]);
+
       const handleApplyDraft = useCallback((draft) => {
         if (!draft || !draft.cells) return;
         const next = JSON.parse(JSON.stringify(cellsRef.current || {}));
@@ -3037,7 +3190,11 @@
         setRosterWeekStartIso(getMondayIso(draft.startIso));
         const analytics = computeDraftAnalytics(draft, rosterAgents, planMinHc);
         const notesSuffix = planWoNotes.length
-          ? ` · Verbal WO changes: ${planWoNotes.map((n) => `${n.agentName} (${formatIsoToShortDmy(n.fromIso)}→${formatIsoToShortDmy(n.toIso)}: ${n.note})`).join(', ')}`
+          ? ` · Verbal WO changes: ${planWoNotes.map((n) => (
+              n.kind === 'SET'
+                ? `${n.agentName} (${n.scopeLabel}: ${(n.dates || []).map(formatIsoToShortDmy).join(', ')} · ${n.woStyle}${n.note ? ` — ${n.note}` : ''})`
+                : `${n.agentName} (${formatIsoToShortDmy(n.fromIso)}→${formatIsoToShortDmy(n.toIso)}: ${n.note})`
+            )).join(', ')}`
           : '';
         recordHistory({
           category: 'PLAN',
@@ -4372,6 +4529,16 @@
                   const wkNeedSlots = rosterAgents.length * 2;
                   const hasCapOverflow = rosterAgents.length > 0 && wkCapSlots < wkNeedSlots;
 
+                  const draftWeekGroups = groupIsosByWeek(previewIsos);
+                  const effScopeKey = (woWeekScopeKey === 'ALL' || draftWeekGroups.some((g) => g.monIso === woWeekScopeKey))
+                    ? woWeekScopeKey
+                    : (draftWeekGroups[0] ? draftWeekGroups[0].monIso : 'ALL');
+                  const effScopeGroup = draftWeekGroups.find((g) => g.monIso === effScopeKey) || null;
+                  const effScopeIsos = effScopeKey === 'ALL' ? previewIsos : (effScopeGroup ? effScopeGroup.isos : previewIsos);
+                  const effScopeLabel = effScopeKey === 'ALL'
+                    ? `All Dates (${previewIsos.length}d)`
+                    : (effScopeGroup ? `${effScopeGroup.label} · ${formatIsoToShortDmy(effScopeGroup.startIso)}–${formatIsoToShortDmy(effScopeGroup.endIso)}` : bounds.scopeLabel);
+
                   const effWoAgentKey = rosterAgents.some((a) => getAgentKey(a) === woMoveAgentKey)
                     ? woMoveAgentKey
                     : (rosterAgents[0] ? getAgentKey(rosterAgents[0]) : '');
@@ -4380,7 +4547,64 @@
                   const effAgentWorkIsos = previewIsos.filter((iso) => effWoCells[iso] && effWoCells[iso] !== 'WO');
                   const effFromIso = effAgentWoIsos.includes(woMoveFromIso) ? woMoveFromIso : (effAgentWoIsos[0] || '');
                   const effToIso = effAgentWorkIsos.includes(woMoveToIso) ? woMoveToIso : (effAgentWorkIsos[0] || '');
-                  const manualOverrideCount = Object.values(planManualOverrides || {}).reduce((acc, m) => acc + Object.keys(m || {}).length, 0);
+
+                  const effSelectedWoIsos = woSelectedDates.filter((iso) => effScopeIsos.includes(iso)).sort();
+                  const effSelectedWoStyle = classifyWoDates(effSelectedWoIsos);
+                  const effScopeWoWarn = effScopeKey !== 'ALL' && effSelectedWoIsos.length > 2;
+
+                  const pickWoDateInScope = (iso) => {
+                    if (!iso) return;
+                    if (woPickStyle === 'CONSECUTIVE') {
+                      const idx = effScopeIsos.indexOf(iso);
+                      if (idx === -1 || effScopeIsos.length < 2) {
+                        setWoSelectedDates([iso]);
+                      } else if (idx < effScopeIsos.length - 1) {
+                        setWoSelectedDates([iso, effScopeIsos[idx + 1]]);
+                      } else {
+                        setWoSelectedDates([effScopeIsos[idx - 1], iso]);
+                      }
+                      return;
+                    }
+                    setWoSelectedDates((prev) => {
+                      const scoped = prev.filter((d) => effScopeIsos.includes(d));
+                      return scoped.includes(iso)
+                        ? scoped.filter((d) => d !== iso)
+                        : scoped.concat([iso]).sort();
+                    });
+                  };
+
+                  const handleAddCustomWoDate = () => {
+                    const dt = woCustomDateInput;
+                    if (!dt || !previewIsos.includes(dt)) {
+                      showToast(`Pick a date between ${formatIsoToDmy(previewIsos[0])} and ${formatIsoToDmy(previewIsos[previewIsos.length - 1])}.`);
+                      return;
+                    }
+                    let targetIsos = effScopeIsos;
+                    if (!effScopeIsos.includes(dt)) {
+                      setWoWeekScopeKey('ALL');
+                      setWoReplaceWeek(false);
+                      targetIsos = previewIsos;
+                    }
+                    if (woPickStyle === 'CONSECUTIVE') {
+                      const idx = targetIsos.indexOf(dt);
+                      const pair = (idx >= 0 && idx < targetIsos.length - 1)
+                        ? [dt, targetIsos[idx + 1]]
+                        : (idx > 0 ? [targetIsos[idx - 1], dt] : [dt]);
+                      setWoSelectedDates(pair);
+                    } else {
+                      setWoSelectedDates((prev) => prev.includes(dt) ? prev : prev.concat([dt]).sort());
+                    }
+                    setWoCustomDateInput('');
+                  };
+
+                  // Count only meaningful changes (avoids inflating count with unchanged locked working days)
+                  const manualOverrideCount = Object.entries(planManualOverrides || {}).reduce((acc, [ak, ovMap]) => {
+                    return acc + Object.entries(ovMap || {}).reduce((inner, [iso, ov]) => {
+                      const bCode = String((basePlanCells[ak] && basePlanCells[ak][iso]) || '').toUpperCase();
+                      const cCode = String((simplePlanDraft && simplePlanDraft.cells && simplePlanDraft.cells[ak] && simplePlanDraft.cells[ak][iso]) || '').toUpperCase();
+                      return inner + (((ov === 'WO' && cCode === 'WO' && bCode !== 'WO') || (ov === 'WORK' && bCode === 'WO' && cCode !== 'WO')) ? 1 : 0);
+                    }, 0);
+                  }, 0);
                   const expectedWoForRange = Math.max(1, Math.round((previewIsos.length / 7) * 2));
 
                   return (
@@ -4388,7 +4612,7 @@
                       <div className={`rounded-3xl border p-5 space-y-4 shadow-sm ${cardCls}`}>
                         <div>
                           <h2 className="text-xl font-black">Auto-Plan</h2>
-                          <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Pick start/end dates, set weekday WO slots &amp; weekend working HC, tweak any verbal Week Off below, and apply the draft.</p>
+                          <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Pick start/end dates, set weekday WO slots &amp; weekend working HC, select 2 consecutive or split Week Off dates below, and apply the draft.</p>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
@@ -4447,62 +4671,240 @@
                             </div>
                           </div>
 
-                          {/* Quick Change Agent Week Off (Verbal Request) Bar */}
-                          <div className={`px-5 py-3 border-b space-y-2.5 text-xs ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50/80 border-slate-200'}`}>
+                          {/* Change Agent Week Off (Verbal): Set 2 Consecutive / Split WOs by selecting dates OR Move 1 WO */}
+                          <div className={`px-5 py-3.5 border-b space-y-3 text-xs ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50/80 border-slate-200'}`}>
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="font-extrabold text-[11px] uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Change Agent Week Off (Verbal)</span>
-                              <span className={`text-[10px] font-semibold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Tip: Or click any shift pill below to toggle WO ↔ Working (auto-rebalances M/C).</span>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                              <label className="sm:col-span-3 space-y-1">
-                                <span className="text-[10px] font-bold opacity-75 block">Agent</span>
-                                <select value={effWoAgentKey} onChange={(e) => { setWoMoveAgentKey(e.target.value); setWoMoveFromIso(''); setWoMoveToIso(''); }} className={`w-full px-2.5 py-1.5 rounded-xl border font-bold ${inputCls}`}>
-                                  {rosterAgents.map((a) => <option key={getAgentKey(a)} value={getAgentKey(a)}>{a.empName}</option>)}
-                                </select>
-                              </label>
-                              <label className="sm:col-span-2 space-y-1">
-                                <span className="text-[10px] font-bold opacity-75 block">Move WO From</span>
-                                <select value={effFromIso} onChange={(e) => setWoMoveFromIso(e.target.value)} className={`w-full px-2.5 py-1.5 rounded-xl border font-bold tabular-nums ${inputCls}`}>
-                                  {effAgentWoIsos.length === 0 ? <option value="">No WO</option> : effAgentWoIsos.map((iso) => {
-                                    const dt = parseIsoUtc(iso);
-                                    return <option key={iso} value={iso}>{DAY_SHORT[dt.getUTCDay()]} {formatIsoToPortalDate(iso)}</option>;
-                                  })}
-                                </select>
-                              </label>
-                              <label className="sm:col-span-3 space-y-1">
-                                <span className="text-[10px] font-bold opacity-75 block">To New WO Day</span>
-                                <select value={effToIso} onChange={(e) => setWoMoveToIso(e.target.value)} className={`w-full px-2.5 py-1.5 rounded-xl border font-bold tabular-nums ${inputCls}`}>
-                                  {effAgentWorkIsos.length === 0 ? <option value="">No working day</option> : effAgentWorkIsos.map((iso) => {
-                                    const dt = parseIsoUtc(iso);
-                                    const dIdx = previewIsos.indexOf(iso);
-                                    const curHc = dIdx >= 0 && stats.perDay[dIdx] ? stats.perDay[dIdx].hc : 0;
-                                    return <option key={iso} value={iso}>{DAY_SHORT[dt.getUTCDay()]} {formatIsoToPortalDate(iso)} ({curHc}→{Math.max(0, curHc - 1)} HC)</option>;
-                                  })}
-                                </select>
-                              </label>
-                              <label className="sm:col-span-2 space-y-1">
-                                <span className="text-[10px] font-bold opacity-75 block">Note (optional)</span>
-                                <input type="text" value={woMoveReason} onChange={(e) => setWoMoveReason(e.target.value)} placeholder="e.g. Verbal req" className={`w-full px-2.5 py-1.5 rounded-xl border ${inputCls}`} />
-                              </label>
-                              <div className="sm:col-span-2">
-                                <button
-                                  type="button"
-                                  disabled={!effWoAgentKey || !effFromIso || !effToIso}
-                                  onClick={() => handleMoveDraftWo(effWoAgentKey, effFromIso, effToIso, woMoveReason)}
-                                  className="w-full py-1.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-extrabold"
-                                >
-                                  Move WO
-                                </button>
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <span className="font-extrabold text-[11px] uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Change Agent Week Off (Verbal)</span>
+                                <div className={`inline-flex rounded-xl border p-0.5 ${isDark ? 'border-slate-700 bg-slate-900' : 'border-slate-200 bg-white'}`}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setWoEditMode('SET')}
+                                    className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition ${woEditMode === 'SET' ? 'bg-indigo-600 text-white shadow-sm' : (isDark ? 'text-slate-300' : 'text-slate-600')}`}
+                                  >
+                                    Set 2 / Split WOs
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setWoEditMode('MOVE')}
+                                    className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition ${woEditMode === 'MOVE' ? 'bg-indigo-600 text-white shadow-sm' : (isDark ? 'text-slate-300' : 'text-slate-600')}`}
+                                  >
+                                    Move 1 WO
+                                  </button>
+                                </div>
                               </div>
+                              <span className={`text-[10px] font-semibold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Tip: Click any shift pill in the table below to flip WO ↔ Working.</span>
                             </div>
+
+                            {woEditMode === 'SET' ? (
+                              <div className="space-y-2.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 items-end">
+                                  <label className="lg:col-span-3 space-y-1">
+                                    <span className="text-[10px] font-bold opacity-75 block">Agent</span>
+                                    <select
+                                      value={effWoAgentKey}
+                                      onChange={(e) => { setWoMoveAgentKey(e.target.value); setWoSelectedDates([]); setWoMoveFromIso(''); setWoMoveToIso(''); }}
+                                      className={`w-full px-2.5 py-1.5 rounded-xl border font-bold ${inputCls}`}
+                                    >
+                                      {rosterAgents.map((a) => <option key={getAgentKey(a)} value={getAgentKey(a)}>{a.empName}</option>)}
+                                    </select>
+                                  </label>
+                                  <label className="lg:col-span-3 space-y-1">
+                                    <span className="text-[10px] font-bold opacity-75 block">Week / Date Range</span>
+                                    <select
+                                      value={effScopeKey}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setWoWeekScopeKey(val);
+                                        setWoSelectedDates([]);
+                                        setWoReplaceWeek(val !== 'ALL');
+                                      }}
+                                      className={`w-full px-2.5 py-1.5 rounded-xl border font-bold tabular-nums ${inputCls}`}
+                                    >
+                                      {draftWeekGroups.map((g) => (
+                                        <option key={g.monIso} value={g.monIso}>{g.label} · {formatIsoToPortalDate(g.startIso)} – {formatIsoToPortalDate(g.endIso)}</option>
+                                      ))}
+                                      {draftWeekGroups.length > 1 && <option value="ALL">All Dates ({previewIsos.length}d)</option>}
+                                    </select>
+                                  </label>
+                                  <div className="lg:col-span-3 space-y-1">
+                                    <span className="text-[10px] font-bold opacity-75 block">WO Selection Mode</span>
+                                    <div className={`grid grid-cols-2 rounded-xl border p-0.5 ${isDark ? 'border-slate-700 bg-slate-900' : 'border-slate-200 bg-white'}`}>
+                                      <button
+                                        type="button"
+                                        onClick={() => setWoPickStyle('SPLIT')}
+                                        className={`py-1 rounded-lg text-[10px] font-extrabold transition ${woPickStyle === 'SPLIT' ? 'bg-purple-600 text-white' : (isDark ? 'text-slate-300' : 'text-slate-600')}`}
+                                      >
+                                        Split (Pick)
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setWoPickStyle('CONSECUTIVE')}
+                                        className={`py-1 rounded-lg text-[10px] font-extrabold transition ${woPickStyle === 'CONSECUTIVE' ? 'bg-emerald-600 text-white' : (isDark ? 'text-slate-300' : 'text-slate-600')}`}
+                                      >
+                                        2 Together
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div className="lg:col-span-3 space-y-1">
+                                    <span className="text-[10px] font-bold opacity-75 block">Pick Date (Optional)</span>
+                                    <div className="flex gap-1">
+                                      <input
+                                        type="date"
+                                        min={previewIsos[0] || bounds.startIso}
+                                        max={previewIsos[previewIsos.length - 1] || bounds.endIso}
+                                        value={woCustomDateInput}
+                                        onChange={(e) => setWoCustomDateInput(e.target.value)}
+                                        className={`flex-1 min-w-0 px-2 py-1 rounded-xl border font-bold text-[11px] ${inputCls}`}
+                                      />
+                                      <button type="button" onClick={handleAddCustomWoDate} className={`px-2.5 py-1 rounded-xl border font-extrabold text-[10px] shrink-0 ${btnSec}`}>+ Pick</button>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Clickable Date Chips */}
+                                <div className="space-y-1.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                                    <span className="font-bold opacity-75">
+                                      {woPickStyle === 'CONSECUTIVE'
+                                        ? 'Click 1 date below to auto-select 2 consecutive Week Off days:'
+                                        : 'Click any date(s) below to pick 2 or split Week Off days:'}
+                                    </span>
+                                    {effSelectedWoIsos.length > 0 && (
+                                      <span className={`font-extrabold ${effScopeWoWarn ? 'text-amber-600 dark:text-amber-400' : 'text-indigo-600 dark:text-indigo-400'}`}>
+                                        Selected: {effSelectedWoIsos.map(formatIsoToShortDmy).join(', ')} ({effSelectedWoStyle} · {effSelectedWoIsos.length} WO)
+                                        {effScopeWoWarn ? ' — above normal 2/week' : ''}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
+                                    {effScopeIsos.map((iso) => {
+                                      const dt = parseIsoUtc(iso);
+                                      const isWknd = dt.getUTCDay() === 0 || dt.getUTCDay() === 6;
+                                      const isPicked = effSelectedWoIsos.includes(iso);
+                                      const isCurWo = effWoCells[iso] === 'WO';
+                                      const dIdx = previewIsos.indexOf(iso);
+                                      const curHc = dIdx >= 0 && stats.perDay[dIdx] ? stats.perDay[dIdx].hc : 0;
+                                      return (
+                                        <button
+                                          key={iso}
+                                          type="button"
+                                          onClick={() => pickWoDateInScope(iso)}
+                                          className={`rounded-xl border px-2 py-1.5 text-left transition tabular-nums flex flex-col gap-0.5 ${
+                                            isPicked
+                                              ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm ring-2 ring-indigo-500/30'
+                                              : isCurWo
+                                                ? (isDark ? 'bg-slate-800 border-slate-600 text-slate-100 hover:border-indigo-400' : 'bg-slate-100 border-slate-300 text-slate-800 hover:border-indigo-400')
+                                                : (isDark ? 'bg-slate-900 border-slate-800 text-slate-200 hover:border-indigo-500/60' : 'bg-white border-slate-200 text-slate-700 hover:border-indigo-400')
+                                          }`}
+                                        >
+                                          <div className="flex items-center justify-between gap-1 text-[9px] font-extrabold uppercase">
+                                            <span className={isPicked ? 'text-indigo-100' : (isWknd ? 'text-rose-500' : 'opacity-65')}>{DAY_SHORT[dt.getUTCDay()]}</span>
+                                            {isPicked ? <span>WO ✓</span> : (isCurWo ? <span className="opacity-65">cur WO</span> : null)}
+                                          </div>
+                                          <div className="text-[11px] font-black leading-tight">{formatIsoToPortalDate(iso)}</div>
+                                          <div className={`text-[9px] font-bold ${isPicked ? 'text-indigo-100' : 'opacity-65'}`}>
+                                            {isCurWo ? `${curHc} HC (stays)` : `${curHc}→${Math.max(0, curHc - 1)} HC`}
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+
+                                {/* Replace toggle + Note + Apply */}
+                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center pt-0.5">
+                                  <label className="sm:col-span-5 inline-flex items-center gap-2 font-bold text-[11px] cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={woReplaceWeek}
+                                      onChange={(e) => setWoReplaceWeek(e.target.checked)}
+                                      className="w-3.5 h-3.5 accent-indigo-600"
+                                    />
+                                    <span>
+                                      {effScopeKey === 'ALL'
+                                        ? `Replace agent's other WOs across All Dates (${previewIsos.length}d)`
+                                        : `Replace agent's other WOs in ${effScopeGroup ? effScopeGroup.label : 'this week'} (keeps weekly count balanced)`}
+                                    </span>
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={woMoveReason}
+                                    onChange={(e) => setWoMoveReason(e.target.value)}
+                                    placeholder="Note (optional, e.g. Split WO verbal req)"
+                                    className={`sm:col-span-4 px-2.5 py-1.5 rounded-xl border ${inputCls}`}
+                                  />
+                                  <div className="sm:col-span-3 flex gap-1.5 justify-end">
+                                    {effSelectedWoIsos.length > 0 && (
+                                      <button type="button" onClick={() => setWoSelectedDates([])} className={`px-3 py-1.5 rounded-xl border font-bold ${btnSec}`}>Clear</button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={!effWoAgentKey || effSelectedWoIsos.length === 0}
+                                      onClick={() => handleSetDraftWeekWos(effWoAgentKey, effScopeKey, effScopeLabel, effScopeIsos, effSelectedWoIsos, woReplaceWeek, woMoveReason)}
+                                      className="flex-1 sm:flex-initial py-1.5 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-extrabold whitespace-nowrap"
+                                    >
+                                      {effSelectedWoIsos.length > 0 ? `Apply ${effSelectedWoIsos.length} WO${effSelectedWoIsos.length === 1 ? '' : 's'}` : 'Apply WOs'}
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                                <label className="sm:col-span-3 space-y-1">
+                                  <span className="text-[10px] font-bold opacity-75 block">Agent</span>
+                                  <select value={effWoAgentKey} onChange={(e) => { setWoMoveAgentKey(e.target.value); setWoMoveFromIso(''); setWoMoveToIso(''); }} className={`w-full px-2.5 py-1.5 rounded-xl border font-bold ${inputCls}`}>
+                                    {rosterAgents.map((a) => <option key={getAgentKey(a)} value={getAgentKey(a)}>{a.empName}</option>)}
+                                  </select>
+                                </label>
+                                <label className="sm:col-span-2 space-y-1">
+                                  <span className="text-[10px] font-bold opacity-75 block">Move WO From</span>
+                                  <select value={effFromIso} onChange={(e) => setWoMoveFromIso(e.target.value)} className={`w-full px-2.5 py-1.5 rounded-xl border font-bold tabular-nums ${inputCls}`}>
+                                    {effAgentWoIsos.length === 0 ? <option value="">No WO</option> : effAgentWoIsos.map((iso) => {
+                                      const dt = parseIsoUtc(iso);
+                                      return <option key={iso} value={iso}>{DAY_SHORT[dt.getUTCDay()]} {formatIsoToPortalDate(iso)}</option>;
+                                    })}
+                                  </select>
+                                </label>
+                                <label className="sm:col-span-3 space-y-1">
+                                  <span className="text-[10px] font-bold opacity-75 block">To New WO Day</span>
+                                  <select value={effToIso} onChange={(e) => setWoMoveToIso(e.target.value)} className={`w-full px-2.5 py-1.5 rounded-xl border font-bold tabular-nums ${inputCls}`}>
+                                    {effAgentWorkIsos.length === 0 ? <option value="">No working day</option> : effAgentWorkIsos.map((iso) => {
+                                      const dt = parseIsoUtc(iso);
+                                      const dIdx = previewIsos.indexOf(iso);
+                                      const curHc = dIdx >= 0 && stats.perDay[dIdx] ? stats.perDay[dIdx].hc : 0;
+                                      return <option key={iso} value={iso}>{DAY_SHORT[dt.getUTCDay()]} {formatIsoToPortalDate(iso)} ({curHc}→{Math.max(0, curHc - 1)} HC)</option>;
+                                    })}
+                                  </select>
+                                </label>
+                                <label className="sm:col-span-2 space-y-1">
+                                  <span className="text-[10px] font-bold opacity-75 block">Note (optional)</span>
+                                  <input type="text" value={woMoveReason} onChange={(e) => setWoMoveReason(e.target.value)} placeholder="e.g. Verbal req" className={`w-full px-2.5 py-1.5 rounded-xl border ${inputCls}`} />
+                                </label>
+                                <div className="sm:col-span-2">
+                                  <button
+                                    type="button"
+                                    disabled={!effWoAgentKey || !effFromIso || !effToIso}
+                                    onClick={() => handleMoveDraftWo(effWoAgentKey, effFromIso, effToIso, woMoveReason)}
+                                    className="w-full py-1.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-extrabold"
+                                  >
+                                    Move WO
+                                  </button>
+                                </div>
+                              </div>
+                            )}
 
                             {planWoNotes.length > 0 && (
                               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                                 {planWoNotes.map((nt) => (
                                   <span key={nt.id} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-bold ${isDark ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-200' : 'bg-indigo-50 border-indigo-200 text-indigo-900'}`}>
-                                    <span>{nt.agentName}: <strong>{formatIsoToShortDmy(nt.fromIso)} → {formatIsoToShortDmy(nt.toIso)}</strong></span>
+                                    {nt.kind === 'SET' ? (
+                                      <span>{nt.agentName}: <strong>{(nt.dates || []).map(formatIsoToShortDmy).join(', ')}</strong> ({nt.woStyle})</span>
+                                    ) : (
+                                      <span>{nt.agentName}: <strong>{formatIsoToShortDmy(nt.fromIso)} → {formatIsoToShortDmy(nt.toIso)}</strong></span>
+                                    )}
                                     {nt.note && <span className="opacity-70">({nt.note})</span>}
-                                    <button type="button" onClick={() => handleRemovePlanWoNote(nt)} title="Undo this WO swap" className="text-red-500 font-black hover:opacity-75">✕</button>
+                                    <button type="button" onClick={() => handleRemovePlanWoNote(nt)} title="Undo this WO change" className="text-red-500 font-black hover:opacity-75">✕</button>
                                   </span>
                                 ))}
                               </div>
@@ -4543,17 +4945,20 @@
                                       </td>
                                       {previewIsos.map((iso) => {
                                         const code = String((simplePlanDraft.cells[k] && simplePlanDraft.cells[k][iso]) || '').toUpperCase();
+                                        const baseCode = String((basePlanCells[k] && basePlanCells[k][iso]) || '').toUpperCase();
+                                        const ov = planManualOverrides[k] && planManualOverrides[k][iso];
                                         const meta = getShiftMeta(code);
-                                        const isOverridden = Boolean(planManualOverrides[k] && planManualOverrides[k][iso]);
+                                        // Highlight locked verbal WOs and days shifted off WO without cluttering untouched working cells
+                                        const isHighlighted = Boolean(ov && (ov === 'WO' || baseCode === 'WO'));
                                         return (
                                           <td key={iso} className={`py-1.5 px-1 text-center border-l ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
                                             <button
                                               type="button"
                                               onClick={() => handleToggleDraftCellWo(k, iso)}
-                                              title={`${ag.empName} · ${formatIsoToDmy(iso)} (${code || 'Blank'})${isOverridden ? ' · Manual verbal override' : ''} — Click to toggle WO ↔ Working`}
-                                              className={`inline-block w-full max-w-[48px] px-1 py-1 rounded-lg border text-[10px] font-black cursor-pointer transition hover:scale-105 ${meta ? (isDark ? meta.badgeDark : meta.badgeLight) : ''} ${isOverridden ? 'ring-2 ring-indigo-500' : ''}`}
+                                              title={`${ag.empName} · ${formatIsoToDmy(iso)} (${code || 'Blank'})${isHighlighted ? ' · Locked verbal WO change' : ''} — Click to toggle WO ↔ Working`}
+                                              className={`inline-block w-full max-w-[48px] px-1 py-1 rounded-lg border text-[10px] font-black cursor-pointer transition hover:scale-105 ${meta ? (isDark ? meta.badgeDark : meta.badgeLight) : ''} ${isHighlighted ? 'ring-2 ring-indigo-500' : ''}`}
                                             >
-                                              {code || '—'}{isOverridden ? '•' : ''}
+                                              {code || '—'}{isHighlighted ? '•' : ''}
                                             </button>
                                           </td>
                                         );
@@ -5024,6 +5429,28 @@
             });
             const effLiveFrom = agWoIsos.includes(liveWoFromIso) ? liveWoFromIso : (agWoIsos[0] || '');
             const effLiveTo = agWorkIsos.includes(liveWoToIso) ? liveWoToIso : (agWorkIsos[0] || '');
+            const monthWeeks = getWeeksInMonth(selectedMonthIso);
+            const effLiveWeekObj = monthWeeks.find((w) => w.startIso === liveWoWeekKey)
+              || monthWeeks.find((w) => w.dates.includes(istNow.iso))
+              || monthWeeks[0]
+              || { label: 'Week 1', startIso: '', endIso: '', dates: [] };
+            const effLiveWeekDates = effLiveWeekObj.dates || [];
+            const effLiveWeekLabel = `${effLiveWeekObj.label} (${formatIsoToShortDmy(effLiveWeekObj.startIso)}–${formatIsoToShortDmy(effLiveWeekObj.endIso)})`;
+            const effLiveSelected = liveWoSelectedDates.filter((d) => effLiveWeekDates.includes(d)).sort();
+            const effLiveStyle = classifyWoDates(effLiveSelected);
+            const pickLiveWoDate = (iso) => {
+              if (liveWoPickStyle === 'CONSECUTIVE') {
+                const idx = effLiveWeekDates.indexOf(iso);
+                if (idx === -1 || effLiveWeekDates.length < 2) setLiveWoSelectedDates([iso]);
+                else if (idx < effLiveWeekDates.length - 1) setLiveWoSelectedDates([iso, effLiveWeekDates[idx + 1]]);
+                else setLiveWoSelectedDates([effLiveWeekDates[idx - 1], iso]);
+                return;
+              }
+              setLiveWoSelectedDates((prev) => {
+                const scoped = prev.filter((d) => effLiveWeekDates.includes(d));
+                return scoped.includes(iso) ? scoped.filter((d) => d !== iso) : scoped.concat([iso]).sort();
+              });
+            };
             return (
               <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setActiveDateAgent(null)}>
                 <div onClick={(e) => e.stopPropagation()} className={`max-w-xl w-full max-h-[88vh] overflow-y-auto nice-scroll rounded-3xl border p-6 space-y-4 shadow-2xl text-xs ${cardCls}`}>
@@ -5042,34 +5469,96 @@
                     <button type="button" onClick={() => setSelectedMonthIso((m) => shiftMonthIso(m, 1))} className={`px-2.5 py-1 rounded-lg border font-extrabold ${btnSec}`}>→</button>
                   </div>
                   {isAdminUnlocked && (
-                    <div className={`rounded-2xl border p-3 space-y-2 ${isDark ? 'bg-indigo-500/10 border-indigo-500/30' : 'bg-indigo-50/70 border-indigo-200'}`}>
-                      <div className="font-extrabold text-[11px] text-indigo-700 dark:text-indigo-300">Move Week Off (Live Roster · Verbal)</div>
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                        <label className="sm:col-span-3 space-y-1">
-                          <span className="text-[10px] font-bold opacity-75 block">From WO</span>
-                          <select value={effLiveFrom} onChange={(e) => setLiveWoFromIso(e.target.value)} className={`w-full px-2 py-1.5 rounded-xl border font-bold tabular-nums ${inputCls}`}>
-                            {agWoIsos.length === 0 ? <option value="">No WO</option> : agWoIsos.map((iso) => <option key={iso} value={iso}>{DAY_SHORT[parseIsoUtc(iso).getUTCDay()]} {formatIsoToPortalDate(iso)}</option>)}
-                          </select>
-                        </label>
-                        <label className="sm:col-span-3 space-y-1">
-                          <span className="text-[10px] font-bold opacity-75 block">To Day</span>
-                          <select value={effLiveTo} onChange={(e) => setLiveWoToIso(e.target.value)} className={`w-full px-2 py-1.5 rounded-xl border font-bold tabular-nums ${inputCls}`}>
-                            {agWorkIsos.length === 0 ? <option value="">No work day</option> : agWorkIsos.map((iso) => <option key={iso} value={iso}>{DAY_SHORT[parseIsoUtc(iso).getUTCDay()]} {formatIsoToPortalDate(iso)}</option>)}
-                          </select>
-                        </label>
-                        <label className="sm:col-span-4 space-y-1">
-                          <span className="text-[10px] font-bold opacity-75 block">Note</span>
-                          <input type="text" value={liveWoNote} onChange={(e) => setLiveWoNote(e.target.value)} placeholder="e.g. Verbal req" className={`w-full px-2 py-1.5 rounded-xl border ${inputCls}`} />
-                        </label>
-                        <button
-                          type="button"
-                          disabled={!effLiveFrom || !effLiveTo}
-                          onClick={() => handleMoveLiveAgentWo(activeDateAgent, effLiveFrom, effLiveTo, liveWoNote)}
-                          className="sm:col-span-2 py-1.5 px-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-extrabold"
-                        >
-                          Swap
-                        </button>
+                    <div className={`rounded-2xl border p-3.5 space-y-2.5 ${isDark ? 'bg-indigo-500/10 border-indigo-500/30' : 'bg-indigo-50/70 border-indigo-200'}`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-extrabold text-[11px] text-indigo-700 dark:text-indigo-300">Change Week Off (Live Roster · Verbal)</span>
+                        <div className={`inline-flex rounded-xl border p-0.5 ${isDark ? 'border-slate-700 bg-slate-900' : 'border-slate-200 bg-white'}`}>
+                          <button type="button" onClick={() => setLiveWoMode('SET')} className={`px-2.5 py-0.5 rounded-lg text-[10px] font-extrabold ${liveWoMode === 'SET' ? 'bg-indigo-600 text-white' : (isDark ? 'text-slate-300' : 'text-slate-600')}`}>Set 2 / Split</button>
+                          <button type="button" onClick={() => setLiveWoMode('MOVE')} className={`px-2.5 py-0.5 rounded-lg text-[10px] font-extrabold ${liveWoMode === 'MOVE' ? 'bg-indigo-600 text-white' : (isDark ? 'text-slate-300' : 'text-slate-600')}`}>Move 1</button>
+                        </div>
                       </div>
+                      {liveWoMode === 'SET' ? (
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select value={effLiveWeekObj.startIso} onChange={(e) => { setLiveWoWeekKey(e.target.value); setLiveWoSelectedDates([]); }} className={`px-2.5 py-1 rounded-xl border font-bold text-[11px] ${inputCls}`}>
+                              {monthWeeks.map((w) => <option key={w.startIso} value={w.startIso}>{w.label} · {formatIsoToShortDmy(w.startIso)}–{formatIsoToShortDmy(w.endIso)}</option>)}
+                            </select>
+                            <div className={`inline-flex rounded-xl border p-0.5 ${isDark ? 'border-slate-700 bg-slate-900' : 'border-slate-200 bg-white'}`}>
+                              <button type="button" onClick={() => setLiveWoPickStyle('SPLIT')} className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${liveWoPickStyle === 'SPLIT' ? 'bg-purple-600 text-white' : ''}`}>Split</button>
+                              <button type="button" onClick={() => setLiveWoPickStyle('CONSECUTIVE')} className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${liveWoPickStyle === 'CONSECUTIVE' ? 'bg-emerald-600 text-white' : ''}`}>2 Together</button>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-4 sm:grid-cols-7 gap-1">
+                            {effLiveWeekDates.map((iso) => {
+                              const dt = parseIsoUtc(iso);
+                              const isPicked = effLiveSelected.includes(iso);
+                              const isCurWo = String((cells[k] && cells[k][iso]) || '').toUpperCase() === 'WO';
+                              return (
+                                <button
+                                  key={iso}
+                                  type="button"
+                                  onClick={() => pickLiveWoDate(iso)}
+                                  className={`rounded-xl border px-1.5 py-1.5 text-center tabular-nums transition ${
+                                    isPicked
+                                      ? 'bg-indigo-600 border-indigo-600 text-white'
+                                      : isCurWo
+                                        ? (isDark ? 'bg-slate-800 border-slate-600 text-slate-100' : 'bg-slate-200 border-slate-300 text-slate-800')
+                                        : (isDark ? 'bg-slate-900 border-slate-800 text-slate-300' : 'bg-white border-slate-200 text-slate-700')
+                                  }`}
+                                >
+                                  <div className="text-[9px] font-extrabold uppercase opacity-80">{DAY_SHORT[dt.getUTCDay()]}</div>
+                                  <div className="text-[11px] font-black">{dt.getUTCDate()}</div>
+                                  {isCurWo && !isPicked && <div className="text-[8px] font-bold opacity-65">WO</div>}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="inline-flex items-center gap-1.5 text-[10px] font-bold cursor-pointer">
+                              <input type="checkbox" checked={liveWoReplaceWeek} onChange={(e) => setLiveWoReplaceWeek(e.target.checked)} className="accent-indigo-600" />
+                              <span>Replace other WOs in week</span>
+                            </label>
+                            <div className="flex items-center gap-1.5 flex-1 min-w-[180px] justify-end">
+                              <input type="text" value={liveWoNote} onChange={(e) => setLiveWoNote(e.target.value)} placeholder="Note (optional)" className={`flex-1 min-w-[90px] px-2 py-1 rounded-xl border text-[11px] ${inputCls}`} />
+                              <button
+                                type="button"
+                                disabled={effLiveSelected.length === 0}
+                                onClick={() => handleSetLiveAgentWos(activeDateAgent, effLiveWeekLabel, effLiveWeekDates, effLiveSelected, liveWoReplaceWeek, liveWoNote)}
+                                className="px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-extrabold text-[11px] whitespace-nowrap"
+                              >
+                                {effLiveSelected.length ? `Set ${effLiveSelected.length} (${effLiveStyle})` : 'Apply WOs'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                          <label className="sm:col-span-3 space-y-1">
+                            <span className="text-[10px] font-bold opacity-75 block">From WO</span>
+                            <select value={effLiveFrom} onChange={(e) => setLiveWoFromIso(e.target.value)} className={`w-full px-2 py-1.5 rounded-xl border font-bold tabular-nums ${inputCls}`}>
+                              {agWoIsos.length === 0 ? <option value="">No WO</option> : agWoIsos.map((iso) => <option key={iso} value={iso}>{DAY_SHORT[parseIsoUtc(iso).getUTCDay()]} {formatIsoToPortalDate(iso)}</option>)}
+                            </select>
+                          </label>
+                          <label className="sm:col-span-3 space-y-1">
+                            <span className="text-[10px] font-bold opacity-75 block">To Day</span>
+                            <select value={effLiveTo} onChange={(e) => setLiveWoToIso(e.target.value)} className={`w-full px-2 py-1.5 rounded-xl border font-bold tabular-nums ${inputCls}`}>
+                              {agWorkIsos.length === 0 ? <option value="">No work day</option> : agWorkIsos.map((iso) => <option key={iso} value={iso}>{DAY_SHORT[parseIsoUtc(iso).getUTCDay()]} {formatIsoToPortalDate(iso)}</option>)}
+                            </select>
+                          </label>
+                          <label className="sm:col-span-4 space-y-1">
+                            <span className="text-[10px] font-bold opacity-75 block">Note</span>
+                            <input type="text" value={liveWoNote} onChange={(e) => setLiveWoNote(e.target.value)} placeholder="e.g. Verbal req" className={`w-full px-2 py-1.5 rounded-xl border ${inputCls}`} />
+                          </label>
+                          <button
+                            type="button"
+                            disabled={!effLiveFrom || !effLiveTo}
+                            onClick={() => handleMoveLiveAgentWo(activeDateAgent, effLiveFrom, effLiveTo, liveWoNote)}
+                            className="sm:col-span-2 py-1.5 px-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-extrabold"
+                          >
+                            Swap
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
