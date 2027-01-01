@@ -166,7 +166,11 @@
       CALENDAR_YEARS: 'vcip_book_calendar_years_v1',
       HISTORY: 'vcip_book_history_v1',
       SNAPSHOT_VERSION: 'vcip_book_snapshot_version_v1',
-      BUILD_REFRESH: 'vcip_book_build_refresh_20261230_v7'
+      BUILD_REFRESH: 'vcip_book_build_refresh_20261230_v7',
+      GH_TOKEN: 'vcip_book_gh_token_v1',
+      GH_OWNER: 'vcip_book_gh_owner_v1',
+      GH_REPO: 'vcip_book_gh_repo_v1',
+      UNPUBLISHED: 'vcip_book_unpublished_v1'
     };
 
     const MAX_HISTORY_ENTRIES = 500;
@@ -420,6 +424,33 @@
         return ok;
       } catch (e) {
         return false;
+      }
+    }
+
+    // UTF-8 safe Base64 helpers for GitHub Contents API auto-publish
+    function encodeUtf8Base64(str) {
+      try {
+        const bytes = new TextEncoder().encode(String(str || ''));
+        let binary = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        return btoa(binary);
+      } catch (e) {
+        return btoa(unescape(encodeURIComponent(String(str || ''))));
+      }
+    }
+
+    function decodeUtf8Base64(b64) {
+      try {
+        const clean = String(b64 || '').replace(/\s+/g, '');
+        const binary = atob(clean);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return new TextDecoder('utf-8').decode(bytes);
+      } catch (e) {
+        return '';
       }
     }
 
@@ -3200,6 +3231,21 @@
       const [isPublishing, setIsPublishing] = useState(false);
       const [publishError, setPublishError] = useState('');
       const [publishCopied, setPublishCopied] = useState(false);
+      // One-click auto-publish settings (GitHub token stays ONLY in this browser's localStorage)
+      const [ghToken, setGhToken] = useState(() => {
+        try { return localStorage.getItem(STORAGE_KEYS.GH_TOKEN) || ''; } catch (e) { return ''; }
+      });
+      const [ghOwner, setGhOwner] = useState(() => {
+        try { return localStorage.getItem(STORAGE_KEYS.GH_OWNER) || 'goutomdas-blip'; } catch (e) { return 'goutomdas-blip'; }
+      });
+      const [ghRepo, setGhRepo] = useState(() => {
+        try { return localStorage.getItem(STORAGE_KEYS.GH_REPO) || 'vcip-roster'; } catch (e) { return 'vcip-roster'; }
+      });
+      const [showGhRepoEdit, setShowGhRepoEdit] = useState(false);
+      const [publishSuccess, setPublishSuccess] = useState('');
+      const [hasUnpublished, setHasUnpublished] = useState(() => {
+        try { return localStorage.getItem(STORAGE_KEYS.UNPUBLISHED) === '1'; } catch (e) { return false; }
+      });
 
       const [showRequestModal, setShowRequestModal] = useState(false);
       const [reqType, setReqType] = useState('SL');
@@ -3250,9 +3296,20 @@
         toastTimerRef.current = setTimeout(() => setToastMsg(''), 3800);
       }, []);
 
+      const markUnpublished = useCallback(() => {
+        setHasUnpublished(true);
+        try { localStorage.setItem(STORAGE_KEYS.UNPUBLISHED, '1'); } catch (e) {}
+      }, []);
+
+      const clearUnpublished = useCallback(() => {
+        setHasUnpublished(false);
+        try { localStorage.removeItem(STORAGE_KEYS.UNPUBLISHED); } catch (e) {}
+      }, []);
+
       const pushUndo = useCallback((label) => {
         setUndoStack((prev) => [{ label, snapshot: JSON.parse(JSON.stringify(cellsRef.current || {})) }, ...prev].slice(0, 15));
-      }, []);
+        markUnpublished();
+      }, [markUnpublished]);
 
       const recordHistory = useCallback((opts) => {
         let actorName = opts && opts.actorName;
@@ -3304,6 +3361,14 @@
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
       }, []);
+
+      // Reset stale publish messages whenever the Publish modal closes
+      useEffect(() => {
+        if (!showPublishModal) {
+          setPublishError('');
+          setPublishSuccess('');
+        }
+      }, [showPublishModal]);
 
       // Background live IST clock + midnight rollover
       useEffect(() => {
@@ -4071,6 +4136,7 @@
         setHolidays((prev) => normalizeHolidaysList(prev.filter((h) => h.iso !== entry.iso).concat([entry])));
         setHolidayYear(Number(entry.iso.slice(0, 4)));
         setCustomHolName(''); setCustomHolNote('');
+        markUnpublished();
         recordHistory({ category: 'HOLIDAY', summary: `Added ${entry.type}: ${entry.name} (${formatIsoToDmy(entry.iso)})`, affectedDate: entry.iso });
         showToast(`Added ${entry.type}: ${entry.name}.`);
       };
@@ -4197,6 +4263,7 @@
         if (agents.some((a) => getAgentKey(a) === empId)) { showToast(`${empId} already exists.`); return; }
         setAgents((prev) => [...prev, { empId, empName, email, isAdmin: Boolean(newMemberIsAdmin), inRoster: Boolean(newMemberInRoster) }]);
         setNewMemberId(''); setNewMemberName(''); setNewMemberEmail(''); setNewMemberIsAdmin(false); setNewMemberInRoster(true);
+        markUnpublished();
         recordHistory({ category: 'TEAM', summary: `Added member: ${empName} (${empId})`, targetAgentKey: empId, targetAgentName: empName });
         showToast(`Added ${empName}.`);
       };
@@ -4210,7 +4277,10 @@
           if (def && def.email) { filled++; return { ...a, email: normalizeEmail(def.email) }; }
           return a;
         }));
-        if (filled) recordHistory({ category: 'TEAM', summary: `Auto-filled ${filled} missing team email(s)` });
+        if (filled) {
+          markUnpublished();
+          recordHistory({ category: 'TEAM', summary: `Auto-filled ${filled} missing team email(s)` });
+        }
         showToast(filled ? `Auto-filled ${filled} missing email(s).` : 'All roster emails are already filled.');
       };
 
@@ -4220,15 +4290,11 @@
         setCalendarYears(base.calendarYears); setYearlyCalFeeds(base.yearlyCalFeeds);
         setLastSyncStr(base.lastSyncStr);
         if (base.sheetUrl) setSheetUrl(base.sheetUrl);
+        clearUnpublished();
         setConfirmCacheReset(false); setEmailError('');
         recordHistory({ category: 'RESET', summary: 'Reset browser cache to published baseline roster' });
         showToast('Refreshed to latest published roster.');
-      }, [recordHistory, showToast]);
-
-      const buildPublishedSnapshotPayload = useCallback((extraHistoryEntry) => {
-        const now = getIstDateParts(new Date());
-        return {
-          version: Date.now(),
+      }, [clearUnpublished, recordHistory, showToast]);
           publishedAt: `${now.dmy} ${now.timeStr.slice(0, 5)} IST`,
           publishedBy: loggedInAdmin ? loggedInAdmin.empName : 'Admin',
           agents: agents.filter((a) => !isAgentRemoved(a)),
@@ -4246,7 +4312,7 @@
       };
 
       const handleDownloadPublishedIndexHtml = async () => {
-        setIsPublishing(true); setPublishError('');
+        setIsPublishing(true); setPublishError(''); setPublishSuccess('');
         try {
           const pubEntry = buildHistoryEntry({
             actorName: loggedInAdmin ? loggedInAdmin.empName : 'Admin',
@@ -4279,8 +4345,10 @@
           document.body.appendChild(link); link.click(); document.body.removeChild(link);
           URL.revokeObjectURL(url);
           try { localStorage.setItem(STORAGE_KEYS.SNAPSHOT_VERSION, String(snap.version)); } catch (e) {}
+          clearUnpublished();
           setHistory((prev) => [pubEntry, ...prev].slice(0, MAX_HISTORY_ENTRIES));
           setLastSyncStr(snap.lastSyncStr);
+          setPublishSuccess('Downloaded updated index.html — upload it to replace index.html on GitHub Pages.');
           showToast('Downloaded updated index.html! Replace index.html on GitHub Pages.');
         } catch (err) {
           setPublishError(`Could not generate file: ${(err && err.message) || 'Unknown error'}`);
@@ -4290,6 +4358,7 @@
       };
 
       const handleCopySnapshotTag = () => {
+        setPublishError(''); setPublishSuccess('');
         const pubEntry = buildHistoryEntry({
           actorName: loggedInAdmin ? loggedInAdmin.empName : 'Admin',
           actorId: loggedInAdmin ? getAgentKey(loggedInAdmin) : '',
@@ -4299,12 +4368,119 @@
         });
         const snap = buildPublishedSnapshotPayload(pubEntry);
         if (copyTextSafe(buildSnapshotScriptTag(snap))) {
+          try { localStorage.setItem(STORAGE_KEYS.SNAPSHOT_VERSION, String(snap.version)); } catch (e) {}
+          clearUnpublished();
           setHistory((prev) => [pubEntry, ...prev].slice(0, MAX_HISTORY_ENTRIES));
           setLastSyncStr(snap.lastSyncStr);
           setPublishCopied(true); setTimeout(() => setPublishCopied(false), 2400);
           showToast('Copied snapshot line!');
         } else {
           setPublishError('Clipboard blocked — use Download Updated index.html on your live site.');
+        }
+      };
+
+      // One-click auto-publish: embeds snapshot (never passcode or token) & commits index.html via GitHub API
+      const handleAutoPublish = async () => {
+        setPublishError(''); setPublishSuccess('');
+        const cleanToken = ghToken.trim();
+        const cleanOwner = ghOwner.trim();
+        const cleanRepo = ghRepo.trim();
+        if (!cleanToken) {
+          setPublishError('Paste your GitHub Personal Access Token below first (one-time setup).');
+          return;
+        }
+        if (!cleanOwner || !cleanRepo) {
+          setPublishError('Enter both GitHub owner and repository name.');
+          return;
+        }
+        setIsPublishing(true);
+        try {
+          const totalCellsCount = Object.values(cells || {}).reduce((acc, m) => acc + (m ? Object.keys(m).length : 0), 0);
+          const pubEntry = buildHistoryEntry({
+            actorName: loggedInAdmin ? loggedInAdmin.empName : 'Admin',
+            actorId: loggedInAdmin ? getAgentKey(loggedInAdmin) : '',
+            actorRole: loggedInAdmin ? (loggedInAdmin.inRoster === false ? 'Off-Roster Admin' : 'Admin') : 'Admin',
+            category: 'PUBLISH',
+            summary: `Auto-published to GitHub Pages (${rosterAgents.length} roster agents)`,
+            details: `${totalCellsCount} shift cells & ${holidays.length} holidays committed to ${cleanOwner}/${cleanRepo}.`
+          });
+          const snap = buildPublishedSnapshotPayload(pubEntry);
+          const snapTag = buildSnapshotScriptTag(snap);
+
+          const api = `https://api.github.com/repos/${cleanOwner}/${cleanRepo}/contents/index.html`;
+          const headers = {
+            Authorization: `Bearer ${cleanToken}`,
+            Accept: 'application/vnd.github+json',
+            'Content-Type': 'application/json'
+          };
+
+          // 1) Read current file metadata (SHA + base64 fallback content)
+          const getResp = await fetch(api, { headers, cache: 'no-store' });
+          if (!getResp.ok) {
+            const errTxt = await getResp.text().catch(() => '');
+            throw new Error(`GitHub read failed (${getResp.status}). Verify token scope & repo (${cleanOwner}/${cleanRepo}). ${errTxt.slice(0, 120)}`);
+          }
+          const fileInfo = await getResp.json();
+          if (!fileInfo || !fileInfo.sha) {
+            throw new Error('Could not read file SHA for index.html from GitHub.');
+          }
+
+          // 2) Load base index.html from live site first, falling back to ./index.html or GitHub copy
+          let htmlText = '';
+          try {
+            const r = await fetch(window.location.href, { cache: 'no-store' });
+            if (r.ok) htmlText = await r.text();
+          } catch (e1) {}
+          if (!htmlText || !htmlText.includes('id="vcip-published-snapshot"') || !htmlText.includes('</head>')) {
+            try {
+              const r2 = await fetch('./index.html', { cache: 'no-store' });
+              if (r2.ok) htmlText = await r2.text();
+            } catch (e2) {}
+          }
+          if ((!htmlText || !htmlText.includes('id="vcip-published-snapshot"') || !htmlText.includes('</head>')) && fileInfo.content) {
+            htmlText = decodeUtf8Base64(fileInfo.content);
+          }
+          if (!htmlText || !htmlText.includes('</head>')) {
+            throw new Error('Could not load base index.html safely. Please run Publish from your live GitHub Pages site.');
+          }
+
+          const openTag = '<script id="vcip-published-snapshot">';
+          const closeTag = '<' + '/script>';
+          const snapRegex = new RegExp(openTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[\\s\\S]*?' + closeTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+          const updatedHtml = htmlText.includes('id="vcip-published-snapshot"')
+            ? htmlText.replace(snapRegex, () => snapTag)
+            : htmlText.replace('</head>', () => `  ${snapTag}\n</head>`);
+
+          // 3) Commit updated index.html straight to GitHub Pages
+          const putResp = await fetch(api, {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify({
+              message: `Auto-publish roster ${snap.lastSyncStr || ''}`.trim(),
+              content: encodeUtf8Base64(updatedHtml),
+              sha: fileInfo.sha
+            })
+          });
+          if (!putResp.ok) {
+            const errTxt = await putResp.text().catch(() => '');
+            throw new Error(`GitHub commit failed (${putResp.status}). ${errTxt.slice(0, 160)}`);
+          }
+
+          try {
+            localStorage.setItem(STORAGE_KEYS.GH_TOKEN, cleanToken);
+            localStorage.setItem(STORAGE_KEYS.GH_OWNER, cleanOwner);
+            localStorage.setItem(STORAGE_KEYS.GH_REPO, cleanRepo);
+            localStorage.setItem(STORAGE_KEYS.SNAPSHOT_VERSION, String(snap.version));
+          } catch (e) {}
+          clearUnpublished();
+          setHistory((prev) => [pubEntry, ...prev].slice(0, MAX_HISTORY_ENTRIES));
+          setLastSyncStr(snap.lastSyncStr);
+          setPublishSuccess(`Published! ${cleanOwner}/${cleanRepo} updated — agents will see the new schedule in ~1–2 min after refreshing.`);
+          showToast('Published to GitHub Pages!');
+        } catch (err) {
+          setPublishError((err && err.message) || 'Auto-publish failed.');
+        } finally {
+          setIsPublishing(false);
         }
       };
 
@@ -4979,6 +5155,22 @@
                     ))}
                   </div>
                 </div>
+
+                {hasUnpublished && (
+                  <div className={`rounded-2xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${isDark ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-amber-50 border-amber-300 text-amber-950'}`}>
+                    <div className="flex items-center gap-2 font-bold">
+                      <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                      <span>Unpublished local edits — agents won&apos;t see these updates until you publish.</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setPublishError(''); setPublishSuccess(''); setShowPublishModal(true); }}
+                      className="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold whitespace-nowrap"
+                    >
+                      🚀 Publish to Team
+                    </button>
+                  </div>
+                )}
 
                 {/* -------------------- TAB 1: TODAY -------------------- */}
                 {activeTab === 'Today' && (() => {
@@ -6166,11 +6358,11 @@
                       <div key={k} className={`rounded-2xl border p-3 flex flex-wrap items-center gap-2 ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                         <MemberAvatar name={a.empName} seed={k} sizeCls="w-7 h-7 text-[10px]" />
                         <div className="min-w-[130px]"><div className="font-extrabold">{a.empName}</div><div className="text-[10px] opacity-55">{k}</div></div>
-                        <input type="email" value={a.email || ''} placeholder="email@razorpay.com" onFocus={() => { emailEditStartRef.current[k] = a.email || ''; }} onChange={(e) => setAgents((prev) => prev.map((x) => getAgentKey(x) === k ? { ...x, email: e.target.value } : x))} onBlur={(e) => { const v = normalizeEmail(e.target.value); setAgents((prev) => prev.map((x) => getAgentKey(x) === k ? { ...x, email: v } : x)); if (v !== emailEditStartRef.current[k]) recordHistory({ category: 'TEAM', summary: `Updated email for ${a.empName}`, oldVal: emailEditStartRef.current[k] || '—', newVal: v || '—' }); }} className={`flex-1 min-w-[170px] px-2.5 py-1.5 rounded-xl border ${inputCls}`} />
-                        <label className="inline-flex items-center gap-1 font-bold"><input type="checkbox" checked={Boolean(a.isAdmin)} onChange={() => setAgents((prev) => prev.map((x) => getAgentKey(x) === k ? { ...x, isAdmin: !x.isAdmin } : x))} />Admin</label>
-                        <label className="inline-flex items-center gap-1 font-bold"><input type="checkbox" checked={a.inRoster !== false} onChange={() => setAgents((prev) => prev.map((x) => getAgentKey(x) === k ? { ...x, inRoster: x.inRoster === false } : x))} />Roster</label>
+                        <input type="email" value={a.email || ''} placeholder="email@razorpay.com" onFocus={() => { emailEditStartRef.current[k] = a.email || ''; }} onChange={(e) => setAgents((prev) => prev.map((x) => getAgentKey(x) === k ? { ...x, email: e.target.value } : x))} onBlur={(e) => { const v = normalizeEmail(e.target.value); setAgents((prev) => prev.map((x) => getAgentKey(x) === k ? { ...x, email: v } : x)); if (v !== emailEditStartRef.current[k]) { markUnpublished(); recordHistory({ category: 'TEAM', summary: `Updated email for ${a.empName}`, oldVal: emailEditStartRef.current[k] || '—', newVal: v || '—' }); } }} className={`flex-1 min-w-[170px] px-2.5 py-1.5 rounded-xl border ${inputCls}`} />
+                        <label className="inline-flex items-center gap-1 font-bold"><input type="checkbox" checked={Boolean(a.isAdmin)} onChange={() => { markUnpublished(); setAgents((prev) => prev.map((x) => getAgentKey(x) === k ? { ...x, isAdmin: !x.isAdmin } : x)); }} />Admin</label>
+                        <label className="inline-flex items-center gap-1 font-bold"><input type="checkbox" checked={a.inRoster !== false} onChange={() => { markUnpublished(); setAgents((prev) => prev.map((x) => getAgentKey(x) === k ? { ...x, inRoster: x.inRoster === false } : x)); }} />Roster</label>
                         {a.inRoster === false && <span className={`px-1.5 py-0.5 rounded text-[9px] font-black ${isDark ? 'bg-indigo-500/20 text-indigo-300' : 'bg-indigo-50 text-indigo-700'}`}>Off-Roster</span>}
-                        {k !== 'RZP6291' && k !== 'RZP2406' && <button type="button" onClick={() => { setAgents((prev) => prev.filter((x) => getAgentKey(x) !== k)); recordHistory({ category: 'TEAM', summary: `Removed ${a.empName} (${k})` }); }} className="text-red-500 font-black px-1.5">✕</button>}
+                        {k !== 'RZP6291' && k !== 'RZP2406' && <button type="button" onClick={() => { markUnpublished(); setAgents((prev) => prev.filter((x) => getAgentKey(x) !== k)); recordHistory({ category: 'TEAM', summary: `Removed ${a.empName} (${k})` }); }} className="text-red-500 font-black px-1.5">✕</button>}
                       </div>
                     );
                   })}
@@ -6442,12 +6634,98 @@
 
           {showPublishModal && (
             <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowPublishModal(false)}>
-              <div onClick={(e) => e.stopPropagation()} className={`max-w-lg w-full rounded-3xl border p-6 space-y-4 shadow-2xl text-xs ${cardCls}`}>
-                <div className="flex justify-between"><h2 className="text-lg font-black">Publish to Team (GitHub Pages)</h2><button type="button" onClick={() => setShowPublishModal(false)} className={`px-3 py-1 rounded-xl border font-bold ${btnSec}`}>Close</button></div>
-                <p className="opacity-75">Embeds your exact team, shifts, emails, holidays, and change history into <strong>index.html</strong> (never your passcode) so every teammate sees the exact same roster on GitHub Pages.</p>
-                {publishError && <div className="rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-500/15 p-3 font-semibold">{publishError}</div>}
+              <div onClick={(e) => e.stopPropagation()} className={`max-w-lg w-full max-h-[90vh] overflow-y-auto nice-scroll rounded-3xl border p-6 space-y-4 shadow-2xl text-xs ${cardCls}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg font-black">Publish to Team (GitHub Pages)</h2>
+                    <p className="opacity-75 mt-0.5">
+                      Embeds your exact team, shifts, emails, holidays, and change history into <strong>index.html</strong> (never your passcode or GitHub token) so every teammate sees the exact same roster.
+                    </p>
+                  </div>
+                  <button type="button" onClick={() => setShowPublishModal(false)} className={`px-3 py-1 rounded-xl border font-bold shrink-0 ${btnSec}`}>Close</button>
+                </div>
+
+                {publishError && <div className="rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 p-3 font-semibold">{publishError}</div>}
+                {publishSuccess && <div className="rounded-2xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 p-3 font-semibold">{publishSuccess}</div>}
+
+                {/* One-click GitHub Auto-Publish */}
+                <div className={`rounded-2xl border p-3.5 space-y-2.5 ${isDark ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-emerald-50/70 border-emerald-200'}`}>
+                  <button
+                    type="button"
+                    disabled={isPublishing}
+                    onClick={handleAutoPublish}
+                    className="w-full px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold disabled:opacity-60 text-sm shadow-sm"
+                  >
+                    {isPublishing ? 'Publishing to GitHub…' : '🚀 Publish to Team Now'}
+                  </button>
+                  <p className="text-[11px] opacity-75">
+                    Commits your updated roster straight to GitHub Pages — no manual download or upload. One-time token setup stays only in this browser.
+                  </p>
+
+                  {!ghToken ? (
+                    <div className="space-y-2 text-[11px]">
+                      <div className="font-extrabold">One-time setup (GitHub token):</div>
+                      <ol className="list-decimal ml-4 space-y-0.5 opacity-85">
+                        <li>Open <strong>github.com</strong> → avatar → <strong>Settings → Developer settings → Personal access tokens → Tokens (classic)</strong></li>
+                        <li><strong>Generate new token (classic)</strong> → name it <em>roster-publish</em> → tick <strong>repo</strong> scope → Generate</li>
+                        <li>Paste the token below (saved only in this browser):</li>
+                      </ol>
+                      <input
+                        type="password"
+                        value={ghToken}
+                        onChange={(e) => setGhToken(e.target.value)}
+                        placeholder="ghp_…"
+                        className={`w-full px-3 py-2 rounded-xl border font-bold ${inputCls}`}
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={ghOwner}
+                          onChange={(e) => setGhOwner(e.target.value)}
+                          placeholder="GitHub username"
+                          className={`px-3 py-1.5 rounded-xl border font-bold ${inputCls}`}
+                        />
+                        <input
+                          type="text"
+                          value={ghRepo}
+                          onChange={(e) => setGhRepo(e.target.value)}
+                          placeholder="Repo name"
+                          className={`px-3 py-1.5 rounded-xl border font-bold ${inputCls}`}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2 text-[11px]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="opacity-80">Token saved ✓ · repo <strong>{ghOwner}/{ghRepo}</strong></span>
+                        <div className="flex items-center gap-3">
+                          <button type="button" onClick={() => setShowGhRepoEdit((v) => !v)} className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline">
+                            {showGhRepoEdit ? 'Hide repo' : 'Edit repo'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGhToken('');
+                              try { localStorage.removeItem(STORAGE_KEYS.GH_TOKEN); } catch (e) {}
+                            }}
+                            className="font-bold text-red-600 dark:text-red-400 hover:underline"
+                          >
+                            Remove token
+                          </button>
+                        </div>
+                      </div>
+                      {showGhRepoEdit && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <input type="text" value={ghOwner} onChange={(e) => setGhOwner(e.target.value)} placeholder="GitHub username" className={`px-2.5 py-1.5 rounded-xl border font-bold ${inputCls}`} />
+                          <input type="text" value={ghRepo} onChange={(e) => setGhRepo(e.target.value)} placeholder="Repo name" className={`px-2.5 py-1.5 rounded-xl border font-bold ${inputCls}`} />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={isPublishing} onClick={handleDownloadPublishedIndexHtml} className="px-4 py-2.5 rounded-xl bg-indigo-600 text-white font-extrabold">{isPublishing ? 'Preparing…' : '⬇ Download Updated index.html'}</button>
+                  <button type="button" disabled={isPublishing} onClick={handleDownloadPublishedIndexHtml} className={`px-4 py-2.5 rounded-xl border font-extrabold disabled:opacity-60 ${btnSec}`}>{isPublishing ? 'Preparing…' : '⬇ Download Updated index.html'}</button>
                   <button type="button" onClick={handleCopySnapshotTag} className={`px-3.5 py-2.5 rounded-xl border font-extrabold ${btnSec}`}>{publishCopied ? 'Copied ✓' : 'Copy Snapshot Line'}</button>
                 </div>
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
