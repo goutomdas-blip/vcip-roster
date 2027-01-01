@@ -445,12 +445,17 @@
       if (!txt) return null;
       const tryDirect = safeParseJson(txt, null);
       if (tryDirect && typeof tryDirect === 'object' && tryDirect.projectId && tryDirect.apiKey) return tryDirect;
-      const braceStart = txt.indexOf('{');
-      const braceEnd = txt.lastIndexOf('}');
+
+      // Strip JS comments and target the exact { ... } block containing apiKey (skips `import { ... }` lines)
+      const stripped = txt.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+      const apiIdx = stripped.indexOf('apiKey');
+      const braceStart = apiIdx >= 0 ? stripped.lastIndexOf('{', apiIdx) : stripped.indexOf('{');
+      const braceEnd = braceStart >= 0 ? stripped.indexOf('}', braceStart) : -1;
       if (braceStart === -1 || braceEnd <= braceStart) return null;
-      const objBody = txt.slice(braceStart, braceEnd + 1);
+      const objBody = stripped.slice(braceStart, braceEnd + 1);
       const tryJsonBody = safeParseJson(objBody, null);
       if (tryJsonBody && typeof tryJsonBody === 'object' && tryJsonBody.projectId && tryJsonBody.apiKey) return tryJsonBody;
+
       const fields = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId', 'measurementId', 'databaseURL'];
       const out = {};
       fields.forEach((f) => {
@@ -460,6 +465,39 @@
       });
       return (out.projectId && out.apiKey) ? out : null;
     }
+
+    const CLOUD_RULES_SNIPPET = [
+      "rules_version = '2';",
+      'service cloud.firestore {',
+      '  match /databases/{database}/documents {',
+      '    match /artifacts/{appId}/public/data/{document=**} {',
+      '      allow read, write: if request.auth != null;',
+      '    }',
+      '  }',
+      '}'
+    ].join('\n');
+
+    function buildCloudConfigScriptTag(cfg) {
+      const safeJson = JSON.stringify(cfg).split('</').join('<\\/');
+      return '<script id="vcip-cloud-config">window.__VCIP_CLOUD_CONFIG__ = ' + safeJson + ';<' + '/script>';
+    }
+
+    function formatCloudErrorMessage(err, fallbackMsg) {
+      const code = String((err && err.code) || '');
+      const rawMsg = String((err && err.message) || fallbackMsg || 'Could not connect to live sync.');
+      if (code.includes('operation-not-allowed') || code.includes('configuration-not-found')) {
+        return 'Anonymous Sign-In is turned off. Open Firebase Console -> Build -> Authentication -> Sign-in method -> Anonymous -> Enable -> Save, then click Retry.';
+      }
+      if (code.includes('permission-denied') || rawMsg.toLowerCase().includes('insufficient permissions')) {
+        return 'Database Rules blocked access. Open Firestore Database -> Rules, paste the snippet from "Copy Rules" below, click Publish, then click Retry.';
+      }
+      if (code.includes('invalid-api-key')) {
+        return 'Invalid apiKey in the config snippet. Re-copy the web app config from Project Settings -> General.';
+      }
+      return rawMsg;
+    }
+
+    const BOOT_HAS_EMBEDDED_CLOUD_CONFIG = Boolean(getCloudConfig());
 
     function getCloudAppId() {
       return typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
@@ -2982,6 +3020,8 @@
       const [autoPublishEdits, setAutoPublishEdits] = useState(false);
       const [cloudConfigInput, setCloudConfigInput] = useState('');
       const [cloudSetupError, setCloudSetupError] = useState('');
+      const [cloudRulesCopied, setCloudRulesCopied] = useState(false);
+      const [cloudCfgCopied, setCloudCfgCopied] = useState(false);
       const [dirtyEditSeq, setDirtyEditSeq] = useState(0);
 
       // WhatsApp PNG Share Modal State
@@ -3223,7 +3263,7 @@
               applyCloudMainData(data);
               if (!isInitial) showToast(`Live update: Roster published by ${data.publishedBy || 'Admin'}.`);
             }, (err) => {
-              if (!cancelled) { setCloudStatus('ERROR'); setCloudError((err && err.message) || 'Could not listen for live roster updates.'); }
+              if (!cancelled) { setCloudStatus('ERROR'); setCloudError(formatCloudErrorMessage(err, 'Could not listen for live roster updates.')); }
             });
 
             unsubReq = sdk.onSnapshot(reqRef, (snap) => {
@@ -3240,7 +3280,7 @@
               if (data && Array.isArray(data.items) && data.items.length > 0) setHistory(normalizeHistoryList(data.items));
             }, () => {});
           } catch (err) {
-            if (!cancelled) { setCloudStatus('ERROR'); setCloudError((err && err.message) || 'Could not connect to live dashboard sync.'); }
+            if (!cancelled) { setCloudStatus('ERROR'); setCloudError(formatCloudErrorMessage(err, 'Could not connect to live dashboard sync.')); }
           }
         };
 
@@ -3342,7 +3382,7 @@
           }
           return true;
         } catch (err) {
-          const msg = (err && err.message) || 'Live publish failed.';
+          const msg = formatCloudErrorMessage(err, 'Live publish failed.');
           if (!silent) setPublishError(msg); else showToast(`Auto-publish failed: ${msg}`);
           return false;
         } finally {
@@ -3363,7 +3403,7 @@
         setCloudSetupError('');
         const parsed = parseCloudConfigText(cloudConfigInput);
         if (!parsed) {
-          setCloudSetupError('Could not find apiKey and projectId. Paste the full config object or JSON snippet.');
+          setCloudSetupError('Could not find apiKey and projectId. Copy the full firebaseConfig object from Project Settings and paste it here.');
           return;
         }
         window.__VCIP_CLOUD_CONFIG__ = parsed;
@@ -3372,23 +3412,52 @@
         showToast(`Connecting live sync to project "${parsed.projectId}"...`);
       }, [cloudConfigInput, showToast]);
 
-      // Background IST midnight rollover
+      const handleCopyCloudRules = useCallback(() => {
+        if (copyTextSafe(CLOUD_RULES_SNIPPET)) {
+          setCloudRulesCopied(true);
+          setTimeout(() => setCloudRulesCopied(false), 2400);
+          showToast('Copied database rules!');
+        } else {
+          setCloudSetupError('Clipboard blocked - select and copy the rules box manually.');
+        }
+      }, [showToast]);
+
+      const handleCopyCloudConfigTag = useCallback(() => {
+        const cfg = getCloudConfig();
+        if (!cfg) {
+          setCloudSetupError('Connect your live sync config first.');
+          return;
+        }
+        if (copyTextSafe(buildCloudConfigScriptTag(cfg))) {
+          setCloudCfgCopied(true);
+          setTimeout(() => setCloudCfgCopied(false), 2400);
+          showToast('Copied Live Sync config line!');
+        } else {
+          setPublishError('Clipboard blocked - use Download Connected index.html instead.');
+        }
+      }, [showToast]);
+
+      // Live IST clock (silently updates active date at midnight IST)
       useEffect(() => {
         const id = setInterval(() => {
           const nextNow = getIstDateParts(new Date());
           setIstNow(nextNow);
           if (nextNow.iso !== lastIstIsoRef.current) {
             lastIstIsoRef.current = nextNow.iso;
-            setHomeDailyIso(nextNow.iso); setBriefingDateIso(nextNow.iso);
-            setOverviewWeekStartIso(getMondayIso(nextNow.iso)); setRosterWeekStartIso(getMondayIso(nextNow.iso));
-            setAgentWeekStartIso(getMondayIso(nextNow.iso)); setSelectedMonthIso(nextNow.monthIso);
-            setOverviewMonthIso(nextNow.monthIso); setSelectedYear(nextNow.year);
+            setHomeDailyIso(nextNow.iso);
+            setBriefingDateIso(nextNow.iso);
+            setOverviewWeekStartIso(getMondayIso(nextNow.iso));
+            setRosterWeekStartIso(getMondayIso(nextNow.iso));
+            setAgentWeekStartIso(getMondayIso(nextNow.iso));
+            setSelectedMonthIso(nextNow.monthIso);
+            setOverviewMonthIso(nextNow.monthIso);
+            setSelectedYear(nextNow.year);
           }
         }, 1000);
         return () => clearInterval(id);
       }, []);
 
-      // Redraw WhatsApp Share Canvas whenever payload or theme updates
+      // Render 2x Retina WhatsApp Roster PNG whenever share modal or theme changes
       useEffect(() => {
         if (!shareModalPayload || !shareCanvasRef.current) return;
         try {
@@ -4116,7 +4185,7 @@
             : htmlText.replace('</head>', () => `  ${snapTag}\n</head>`);
           const extCloudCfg = (typeof window !== 'undefined' && window.__VCIP_CLOUD_CONFIG__ && typeof window.__VCIP_CLOUD_CONFIG__ === 'object') ? window.__VCIP_CLOUD_CONFIG__ : null;
           if (extCloudCfg && extCloudCfg.projectId && extCloudCfg.apiKey) {
-            const cfgTag = '<script id="vcip-cloud-config">window.__VCIP_CLOUD_CONFIG__ = ' + JSON.stringify(extCloudCfg).split('</').join('<\\/') + ';<' + '/script>';
+            const cfgTag = buildCloudConfigScriptTag(extCloudCfg);
             const cfgRegex = new RegExp('<script id="vcip-cloud-config">[\\s\\S]*?' + closeTag);
             updatedHtml = updatedHtml.includes('id="vcip-cloud-config"')
               ? updatedHtml.replace(cfgRegex, () => cfgTag)
@@ -4131,7 +4200,7 @@
           clearUnpublished();
           setHistory((prev) => [pubEntry, ...prev].slice(0, MAX_HISTORY_ENTRIES));
           setLastSyncStr(snap.lastSyncStr);
-          showToast('Downloaded backup index.html.');
+          showToast(extCloudCfg ? 'Downloaded connected index.html! Replace index.html on GitHub once - no more uploads needed after that.' : 'Downloaded backup index.html.');
         } catch (err) {
           setPublishError((err && err.message) || 'Download failed.');
         } finally {
@@ -5749,14 +5818,23 @@
                     <span>
                       {cloudStatus === 'CONNECTED' ? 'Live Sync Connected'
                         : cloudStatus === 'CONNECTING' || cloudStatus === 'LOADING' ? 'Connecting to Live Sync...'
-                        : cloudStatus === 'ERROR' ? 'Live Sync Error'
+                        : cloudStatus === 'ERROR' ? 'Live Sync Needs Attention'
                         : 'One-Time Setup Required on External Host'}
                     </span>
                   </div>
                   {cloudMeta.publishedAt && <span className="text-[10px] font-bold opacity-80">Last live: {cloudMeta.publishedAt}</span>}
                 </div>
 
-                {cloudError && <div className="rounded-2xl border border-red-300 bg-red-50 dark:bg-red-500/15 text-red-800 dark:text-red-200 p-3 font-semibold">{cloudError}</div>}
+                {cloudError && (
+                  <div className="rounded-2xl border border-red-300 bg-red-50 dark:bg-red-500/15 text-red-800 dark:text-red-200 p-3 font-semibold space-y-2">
+                    <div>{cloudError}</div>
+                    {getCloudConfig() && (
+                      <button type="button" onClick={() => setCloudConfigVersion((v) => v + 1)} className="px-3 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-extrabold">
+                        Retry Connection
+                      </button>
+                    )}
+                  </div>
+                )}
                 {publishError && <div className="rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 p-3 font-semibold">{publishError}</div>}
                 {publishSuccess && <div className="rounded-2xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 p-3 font-semibold">{publishSuccess}</div>}
 
@@ -5765,6 +5843,25 @@
                     <button type="button" disabled={isPublishing} onClick={() => publishToLiveDashboard({ silent: false })} className="w-full px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold disabled:opacity-60 text-sm shadow-sm">
                       {isPublishing ? 'Publishing Live...' : 'Publish Roster Live Now'}
                     </button>
+
+                    {/* Shown ONLY once when connected via pasted config on github.io before embedding into index.html */}
+                    {!BOOT_HAS_EMBEDDED_CLOUD_CONFIG && getCloudConfig() && (
+                      <div className={`rounded-2xl border p-3.5 space-y-2.5 ${isDark ? 'bg-sky-500/10 border-sky-500/35 text-sky-100' : 'bg-sky-50 border-sky-200 text-sky-950'}`}>
+                        <div className="font-extrabold text-[11px] uppercase tracking-wider text-sky-700 dark:text-sky-300">Final Step (Only Once Ever)</div>
+                        <p className="text-[11px] opacity-85 leading-relaxed">
+                          Download this connected <strong>index.html</strong> and replace your GitHub file <strong>one last time</strong> so every agent&apos;s browser automatically connects to Live Sync. After that, never touch GitHub again!
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" disabled={isPublishing} onClick={handleDownloadPublishedIndexHtml} className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-extrabold disabled:opacity-60">
+                            Download Connected index.html
+                          </button>
+                          <button type="button" onClick={handleCopyCloudConfigTag} className={`px-3 py-2 rounded-xl border text-[11px] font-extrabold ${btnSec}`}>
+                            {cloudCfgCopied ? 'Copied Config Line' : 'Copy Config Line'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     <label className={`rounded-2xl border p-3 flex items-start gap-2.5 cursor-pointer ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
                       <input type="checkbox" checked={autoPublishEdits} onChange={(e) => setAutoPublishEdits(e.target.checked)} className="mt-0.5 w-4 h-4 accent-emerald-600" />
                       <span>
@@ -5774,14 +5871,28 @@
                     </label>
                   </div>
                 ) : (
-                  <form onSubmit={handleConnectCloudConfig} className={`rounded-2xl border p-4 space-y-2.5 ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
-                    <div className="font-extrabold text-[11px] uppercase tracking-wider text-indigo-600 dark:text-indigo-400">One-Time Live Sync Setup</div>
-                    <p className="text-[11px] opacity-80 leading-relaxed">
-                      Inside <strong>Preview</strong>, live publishing connects automatically. On a separate static site like <strong>github.io</strong>, paste your cloud web-app config snippet below once.
-                    </p>
-                    <textarea rows="4" value={cloudConfigInput} onChange={(e) => { setCloudConfigInput(e.target.value); setCloudSetupError(''); }} placeholder='{ "apiKey": "...", "authDomain": "...", "projectId": "...", "appId": "..." }' className={`w-full p-2.5 rounded-xl border font-mono text-[10.5px] ${inputCls}`} />
+                  <form onSubmit={handleConnectCloudConfig} className={`rounded-2xl border p-4 space-y-3 ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                    <div className="font-extrabold text-[11px] uppercase tracking-wider text-indigo-600 dark:text-indigo-400">3-Minute Free One-Time Setup (For github.io)</div>
+                    <ol className="list-decimal ml-4 space-y-1.5 text-[11px] opacity-85 leading-relaxed">
+                      <li>Open <strong>console.firebase.google.com</strong> &rarr; <strong>Create a project</strong> (free Spark plan, no card needed).</li>
+                      <li>Go to <strong>Build &rarr; Authentication &rarr; Sign-in method</strong> &rarr; turn ON <strong>Anonymous</strong> &rarr; <strong>Save</strong>.</li>
+                      <li>Go to <strong>Build &rarr; Firestore Database &rarr; Create database</strong> &rarr; open the <strong>Rules</strong> tab &rarr; paste the rules below &rarr; <strong>Publish</strong>.</li>
+                      <li>Click the <strong>Gear icon &rarr; Project settings &rarr; Web (&lt;/&gt;)</strong> &rarr; register any name &rarr; copy the <strong>firebaseConfig</strong> snippet and paste it below.</li>
+                    </ol>
+
+                    <div className={`rounded-xl border p-2.5 space-y-1.5 ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-extrabold uppercase opacity-70">Database Rules Snippet</span>
+                        <button type="button" onClick={handleCopyCloudRules} className="px-2.5 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-extrabold">
+                          {cloudRulesCopied ? 'Copied Rules' : 'Copy Rules'}
+                        </button>
+                      </div>
+                      <pre className="text-[10px] font-mono overflow-x-auto nice-scroll opacity-80 leading-snug m-0">{CLOUD_RULES_SNIPPET}</pre>
+                    </div>
+
+                    <textarea rows="4" value={cloudConfigInput} onChange={(e) => { setCloudConfigInput(e.target.value); setCloudSetupError(''); }} placeholder='Paste your firebaseConfig here (full JS snippet or { "apiKey": "...", "projectId": "..." })' className={`w-full p-2.5 rounded-xl border font-mono text-[10.5px] ${inputCls}`} />
                     {cloudSetupError && <div className="text-[11px] font-bold text-red-500">{cloudSetupError}</div>}
-                    <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold">Connect Live Sync</button>
+                    <button type="submit" className="w-full sm:w-auto px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold">Connect Live Sync</button>
                   </form>
                 )}
 
