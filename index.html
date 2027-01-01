@@ -131,9 +131,9 @@
 
     /* -------------------- 1. CONSTANTS & STORAGE KEYS -------------------- */
     const DEFAULT_ADMIN_PASSCODE = 'VCIP@1234';
-    const BASELINE_PUBLISHED_AT = '30/12/2026 14:00 IST';
+    const BASELINE_PUBLISHED_AT = '01/01/2027 14:30 IST';
     const BASELINE_PUBLISHED_LABEL = `Published · ${BASELINE_PUBLISHED_AT}`;
-    const BASELINE_VERSION = 2026123007;
+    const BASELINE_VERSION = 2027010108;
 
     // Permanently removed Emp IDs so no browser cache can resurrect them
     const REMOVED_EMP_IDS = new Set(['RZP8090', 'RZP8248', 'RZP8721']);
@@ -479,15 +479,16 @@
     /* -------------------- 3. EXACT VERIFIED BASELINE TEAM, CELLS & HOLIDAYS -------------------- */
     function buildDefaultAgents() {
       return [
-        { empId: 'RZP8163', empName: 'Neelam Kumari',     email: 'neelam.kumari@razorpay.com',    isAdmin: false, inRoster: true },
-        { empId: 'RZP8221', empName: 'Shivani J',         email: 'shivani.j@razorpay.com',        isAdmin: false, inRoster: true },
-        { empId: 'RZP8217', empName: 'Goutom Das',        email: 'goutom.das@razorpay.com',       isAdmin: true,  inRoster: true },
-        { empId: 'RZP8730', empName: 'Parmita Kar',       email: 'parmita.kar@razorpay.com',      isAdmin: false, inRoster: true },
-        { empId: 'RZP8790', empName: 'Biswamohan Pati',   email: 'biswamohan.pati@razorpay.com',  isAdmin: false, inRoster: true },
-        { empId: 'RZP8787', empName: 'Anushka Singh',     email: 'anushka.singh@razorpay.com',    isAdmin: false, inRoster: true },
-        { empId: 'RZP8800', empName: 'Adityaraj Naik',    email: 'adityaraj.naik@razorpay.com',   isAdmin: false, inRoster: true },
-        // Hidden off-roster Admin (selectable inside Admin Unlock only)
-        { empId: 'RZP6291', empName: 'Abhishek Sharma R', email: '',                              isAdmin: true,  inRoster: false }
+        { empId: 'RZP8163', empName: 'Neelam Kumari',         email: 'neelam.kumari@razorpay.com',    isAdmin: false, inRoster: true },
+        { empId: 'RZP8221', empName: 'Shivani J',             email: 'shivani.j@razorpay.com',        isAdmin: false, inRoster: true },
+        { empId: 'RZP8217', empName: 'Goutom Das',            email: 'goutom.das@razorpay.com',       isAdmin: true,  inRoster: true },
+        { empId: 'RZP8730', empName: 'Parmita Kar',           email: 'parmita.kar@razorpay.com',      isAdmin: false, inRoster: true },
+        { empId: 'RZP8790', empName: 'Biswamohan Pati',       email: 'biswamohan.pati@razorpay.com',  isAdmin: false, inRoster: true },
+        { empId: 'RZP8787', empName: 'Anushka Singh',         email: 'anushka.singh@razorpay.com',    isAdmin: false, inRoster: true },
+        { empId: 'RZP8800', empName: 'Adityaraj Naik',        email: 'adityaraj.naik@razorpay.com',   isAdmin: false, inRoster: true },
+        // Hidden off-roster Admins (selectable inside Admin Unlock only)
+        { empId: 'RZP6291', empName: 'Abhishek Sharma R',     email: '',                              isAdmin: true,  inRoster: false },
+        { empId: 'RZP2406', empName: 'Shashidhar Ramamurthy', email: 'shashidhar.r@razorpay.com',     isAdmin: true,  inRoster: false }
       ];
     }
 
@@ -588,83 +589,61 @@
       if (!cleaned.some((a) => a.empId === 'RZP6291')) {
         cleaned.push({ empId: 'RZP6291', empName: 'Abhishek Sharma R', email: '', isAdmin: true, inRoster: false });
       }
+      // Guarantee Admin Shashidhar Ramamurthy (RZP2406) is present & keeps Admin access on existing caches
+      const existingShashi = cleaned.find((a) => a.empId.replace(/[^A-Z0-9]/g, '') === 'RZP2406');
+      if (existingShashi) {
+        existingShashi.isAdmin = true;
+        if (!existingShashi.empName) existingShashi.empName = 'Shashidhar Ramamurthy';
+        if (!existingShashi.email) existingShashi.email = 'shashidhar.r@razorpay.com';
+      } else {
+        cleaned.push({ empId: 'RZP2406', empName: 'Shashidhar Ramamurthy', email: 'shashidhar.r@razorpay.com', isAdmin: true, inRoster: false });
+      }
       return cleaned;
     }
 
+    // Remove permanently excluded Emp IDs from any loaded cells map
     function stripRemovedAgentsFromCells(rawCells) {
       if (!rawCells || typeof rawCells !== 'object') return {};
       const out = {};
       Object.entries(rawCells).forEach(([k, v]) => {
         const up = String(k || '').trim().toUpperCase();
         if (REMOVED_EMP_IDS.has(up.replace(/[^A-Z0-9]/g, ''))) return;
-        if (!v || typeof v !== 'object') return;
-        const inner = {};
-        Object.entries(v).forEach(([iso, code]) => {
-          if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && code) {
-            const c = String(code).trim().toUpperCase();
-            if (SHIFT_META[c]) inner[iso] = c;
-          }
-        });
-        out[up] = inner;
+        if (v && typeof v === 'object') out[up] = v;
       });
       return out;
     }
 
+    // Load baseline team, cells, holidays, history & calendar settings (prefers embedded snapshot if present)
     function getBaselineBundle() {
-      const snap = (typeof window !== 'undefined' && window.__VCIP_SNAPSHOT__ && typeof window.__VCIP_SNAPSHOT__ === 'object' && Array.isArray(window.__VCIP_SNAPSHOT__.agents))
+      const snap = (typeof window !== 'undefined' && window.__VCIP_SNAPSHOT__ && typeof window.__VCIP_SNAPSHOT__ === 'object')
         ? window.__VCIP_SNAPSHOT__
         : null;
-      if (snap) {
-        return {
-          agents: normalizeLoadedAgents(snap.agents),
-          cells: stripRemovedAgentsFromCells(snap.cells && typeof snap.cells === 'object' ? snap.cells : buildDefaultCells()),
-          holidays: Array.isArray(snap.holidays) && snap.holidays.length ? normalizeHolidaysList(snap.holidays) : buildDefaultHolidays(),
-          calendarYears: Array.isArray(snap.calendarYears) && snap.calendarYears.length ? snap.calendarYears : [2025, 2026, 2027, 2028],
-          yearlyCalFeeds: Array.isArray(snap.yearlyCalFeeds) ? snap.yearlyCalFeeds : [],
-          history: Array.isArray(snap.history) ? normalizeHistoryList(snap.history) : [],
-          sheetUrl: String(snap.sheetUrl || ''),
-          lastSyncStr: snap.lastSyncStr || `Published · ${snap.publishedAt || BASELINE_PUBLISHED_AT}`
-        };
-      }
-      return {
-        agents: buildDefaultAgents(),
-        cells: buildDefaultCells(),
-        holidays: buildDefaultHolidays(),
-        calendarYears: [2025, 2026, 2027, 2028],
-        yearlyCalFeeds: [],
-        history: [],
-        sheetUrl: '',
-        lastSyncStr: BASELINE_PUBLISHED_LABEL
-      };
+      const agents = (snap && Array.isArray(snap.agents) && snap.agents.length > 0)
+        ? normalizeLoadedAgents(snap.agents)
+        : buildDefaultAgents();
+      const cells = (snap && snap.cells && typeof snap.cells === 'object' && Object.keys(snap.cells).length > 0)
+        ? stripRemovedAgentsFromCells(snap.cells)
+        : buildDefaultCells();
+      const holidays = (snap && Array.isArray(snap.holidays) && snap.holidays.length > 0)
+        ? normalizeHolidaysList(snap.holidays)
+        : buildDefaultHolidays();
+      const history = (snap && Array.isArray(snap.history) && snap.history.length > 0)
+        ? normalizeHistoryList(snap.history)
+        : buildInitialHistoryFromSnapshot();
+      const calendarYears = (snap && Array.isArray(snap.calendarYears) && snap.calendarYears.length > 0)
+        ? normalizeCalendarYears(snap.calendarYears)
+        : normalizeCalendarYears(null);
+      const yearlyCalFeeds = (snap && Array.isArray(snap.yearlyCalFeeds))
+        ? normalizeYearlyFeeds(snap.yearlyCalFeeds)
+        : [];
+      const sheetUrl = (snap && typeof snap.sheetUrl === 'string') ? snap.sheetUrl.trim() : '';
+      const lastSyncStr = (snap && snap.lastSyncStr)
+        ? String(snap.lastSyncStr)
+        : ((snap && snap.publishedAt) ? `Published · ${snap.publishedAt}` : BASELINE_PUBLISHED_LABEL);
+      return { agents, cells, holidays, history, calendarYears, yearlyCalFeeds, sheetUrl, lastSyncStr };
     }
 
-    /* -------------------- 4. AUTO-PLAN, HC SPLIT & AUTO-CAPTURE -------------------- */
-    function sanitizeHcSplitRules(rawRules, maxHc = 8) {
-      const out = {};
-      const cap = Math.max(8, Number(maxHc) || 8);
-      for (let h = 1; h <= cap; h++) {
-        const def = DEFAULT_HC_SPLIT_RULES[h] || { hc: h, makers: Math.max(0, h - 2), checkers: Math.min(h, 2) };
-        const src = rawRules && rawRules[h] ? rawRules[h] : def;
-        let checkers = Math.round(Number(src.checkers));
-        if (!Number.isFinite(checkers)) checkers = def.checkers;
-        checkers = Math.max(0, Math.min(h, checkers));
-        out[h] = { hc: h, makers: h - checkers, checkers };
-      }
-      return out;
-    }
-
-    function resolveMakerCheckerSplit(dayHc, mode, rules, fixedMinCheckers) {
-      const hc = Math.max(0, Math.floor(Number(dayHc) || 0));
-      if (hc === 0) return { hc: 0, makers: 0, checkers: 0 };
-      if (mode === 'FIXED') {
-        const c = Math.max(0, Math.min(hc, Math.round(Number(fixedMinCheckers) || 0)));
-        return { hc, makers: hc - c, checkers: c };
-      }
-      const r = sanitizeHcSplitRules(rules, Math.max(8, hc));
-      const row = r[hc] || { hc, makers: Math.max(0, hc - 2), checkers: Math.min(hc, 2) };
-      return { hc, makers: row.makers, checkers: row.checkers };
-    }
-
+    /* -------------------- 4. AUTO-CAPTURE HELPERS & FAIR ROSTER GENERATOR -------------------- */
     function isAutoCaptureTargetDay(dIdx, scope) {
       if (scope === 'ALL') return true;
       if (scope === 'WEEKDAY') return dIdx >= 0 && dIdx <= 4;
@@ -677,17 +656,18 @@
       return 'Sat & Sun';
     }
 
-    // Enforce exact 4–3 HC -> 3–2 Maker + 1 Checker split when Auto-Capture is active
     function resolveAutoCaptureSplit(dayHc) {
       const hc = Math.max(0, Math.floor(Number(dayHc) || 0));
       if (hc === 0) return { hc: 0, makers: 0, checkers: 0 };
-      if (hc === 4) return { hc: 4, makers: 3, checkers: 1 };
-      if (hc === 3) return { hc: 3, makers: 2, checkers: 1 };
-      if (hc === 2) return { hc: 2, makers: 1, checkers: 1 };
       if (hc === 1) return { hc: 1, makers: 0, checkers: 1 };
       return { hc, makers: hc - 1, checkers: 1 };
     }
 
+    // Fair balanced roster generator:
+    // - Distributes Sat & Sun Week Offs evenly across weeks (max difference <= 1 across all agents)
+    // - Balances Saturday vs Sunday specifically so no one gets only one weekend day
+    // - Enforces EXACTLY 2 Checkers on weekdays (Mon–Fri) and 1 Checker on weekends (Sat–Sun)
+    // - Balances total Checkers, weekend Checkers, and avoids consecutive Checker days when possible
     function generateBalancedScheduleForRange(rosterAgents, startIso, endIso, weekdayWoSlots = 2, weekendWorkingHc = 4, seed = 0, manualOverrides = null) {
       const agentsClean = (rosterAgents || []).filter((a) => a && a.inRoster !== false);
       const n = agentsClean.length;
@@ -699,93 +679,240 @@
         if (isWknd) return Math.max(0, n - Math.max(1, Math.min(n, Number(weekendWorkingHc) || 4)));
         return Math.max(0, Math.min(n - 1, Number(weekdayWoSlots) || 0));
       };
+      const isLockedWork = (k, iso) => Boolean(manualOverrides && manualOverrides[k] && manualOverrides[k][iso] === 'WORK');
+      const isLockedWo = (k, iso) => Boolean(manualOverrides && manualOverrides[k] && manualOverrides[k][iso] === 'WO');
 
       const draftCells = {};
       const checkerCounts = {};
+      const wkndCheckerCounts = {};
+      const wkndOffCounts = {};
+      const satOffCounts = {};
+      const sunOffCounts = {};
+      const lastCheckerIso = {};
       const pinnedWo = {};
-      keys.forEach((k) => { draftCells[k] = {}; checkerCounts[k] = 0; pinnedWo[k] = new Set(); });
+      keys.forEach((k) => {
+        draftCells[k] = {};
+        checkerCounts[k] = 0;
+        wkndCheckerCounts[k] = 0;
+        wkndOffCounts[k] = 0;
+        satOffCounts[k] = 0;
+        sunOffCounts[k] = 0;
+        lastCheckerIso[k] = '';
+        pinnedWo[k] = new Set();
+      });
 
       const isos = getDatesInRange(startIso, endIso);
       const offCount = {};
       isos.forEach((iso) => { offCount[iso] = 0; });
 
-      // Assign weekly WOs (target 2 WO per agent per full week)
+      // Pass 1: Honor manual verbal WO pins first so fairness counters track them
+      keys.forEach((k) => {
+        isos.forEach((iso) => {
+          if (isLockedWo(k, iso)) {
+            pinnedWo[k].add(iso);
+            offCount[iso]++;
+            const dow = parseIsoUtc(iso).getUTCDay();
+            if (dow === 6) { wkndOffCounts[k]++; satOffCounts[k]++; }
+            else if (dow === 0) { wkndOffCounts[k]++; sunOffCounts[k]++; }
+          }
+        });
+      });
+
+      // Pass 2: Week-by-week fair Sat/Sun WO distribution + weekday WO allocation
       let wkStart = getMondayIso(startIso);
       const sd = Number(seed) || 0;
       let w = 0;
       while (wkStart <= endIso && w < 80) {
         const wkIsos = Array.from({ length: 7 }, (_, d) => addDaysIso(wkStart, d)).filter((iso) => iso >= startIso && iso <= endIso);
-        keys.forEach((k, idx) => {
+        const targetWoInWk = Math.min(2, wkIsos.length);
+        const needMap = {};
+        const wkndThisWk = {};
+        keys.forEach((k) => {
           const already = wkIsos.filter((iso) => pinnedWo[k].has(iso)).length;
-          let need = Math.max(0, Math.min(2, wkIsos.length) - already);
-          if (need === 0) return;
+          needMap[k] = Math.max(0, targetWoInWk - already);
+          wkndThisWk[k] = wkIsos.filter((iso) => {
+            const dow = parseIsoUtc(iso).getUTCDay();
+            return (dow === 0 || dow === 6) && pinnedWo[k].has(iso);
+          }).length;
+        });
 
-          const freeDays = wkIsos.filter((iso) => !pinnedWo[k].has(iso));
-          const ordered = freeDays.slice().sort((a, b) => {
-            const capGapA = offCapFor(a) - offCount[a];
-            const capGapB = offCapFor(b) - offCount[b];
-            if (capGapA > 0 && capGapB <= 0) return -1;
-            if (capGapB > 0 && capGapA <= 0) return 1;
-            if (offCount[a] !== offCount[b]) return offCount[a] - offCount[b];
-            return ((parseIsoUtc(a).getUTCDay() + idx + w + sd) % 7) - ((parseIsoUtc(b).getUTCDay() + idx + w + sd) % 7);
-          });
-
-          // Prefer days within cap first
-          for (const iso of ordered) {
-            if (need === 0) break;
-            if (offCount[iso] >= offCapFor(iso)) continue;
-            pinnedWo[k].add(iso);
+        // Pass 2A: Allocate Saturday & Sunday WO slots fairly by fewest total weekend WOs
+        const wkndDays = wkIsos.filter((iso) => {
+          const dow = parseIsoUtc(iso).getUTCDay();
+          return dow === 6 || dow === 0;
+        });
+        wkndDays.forEach((iso, dPos) => {
+          const dow = parseIsoUtc(iso).getUTCDay();
+          const cap = offCapFor(iso);
+          let guard = 0;
+          while (offCount[iso] < cap && guard < n + 2) {
+            guard++;
+            const eligible = keys.filter((k) => needMap[k] > 0 && !pinnedWo[k].has(iso) && !isLockedWork(k, iso));
+            if (!eligible.length) break;
+            eligible.sort((ka, kb) => {
+              if (wkndOffCounts[ka] !== wkndOffCounts[kb]) return wkndOffCounts[ka] - wkndOffCounts[kb];
+              if (wkndThisWk[ka] !== wkndThisWk[kb]) return wkndThisWk[ka] - wkndThisWk[kb];
+              const sameDayA = dow === 6 ? satOffCounts[ka] : sunOffCounts[ka];
+              const sameDayB = dow === 6 ? satOffCounts[kb] : sunOffCounts[kb];
+              if (sameDayA !== sameDayB) return sameDayA - sameDayB;
+              const tieA = (keys.indexOf(ka) + w * 3 + dPos + sd) % n;
+              const tieB = (keys.indexOf(kb) + w * 3 + dPos + sd) % n;
+              return tieA - tieB;
+            });
+            const pick = eligible[0];
+            pinnedWo[pick].add(iso);
             offCount[iso]++;
-            need--;
-          }
-          // Gentle fallback so agents still receive 2 WOs if caps were tight
-          if (need > 0) {
-            const fallback = freeDays.filter((iso) => !pinnedWo[k].has(iso)).sort((a, b) => offCount[a] - offCount[b]);
-            for (const iso of fallback) {
-              if (need === 0) break;
-              pinnedWo[k].add(iso);
-              offCount[iso]++;
-              need--;
-            }
+            needMap[pick]--;
+            wkndThisWk[pick]++;
+            wkndOffCounts[pick]++;
+            if (dow === 6) satOffCounts[pick]++;
+            else sunOffCounts[pick]++;
           }
         });
+
+        // Pass 2B: Allocate remaining weekly WOs on Mon–Fri (respects weekday cap, gentle adjacency bonus)
+        const weekdayDays = wkIsos.filter((iso) => {
+          const dow = parseIsoUtc(iso).getUTCDay();
+          return dow >= 1 && dow <= 5;
+        });
+
+        const scoreWeekdayCandidate = (k, iso, idx) => {
+          const cap = offCapFor(iso);
+          const overCap = offCount[iso] >= cap ? 1000 : 0;
+          const prevIso = addDaysIso(iso, -1);
+          const nextIso = addDaysIso(iso, 1);
+          const isAdj = (pinnedWo[k].has(prevIso) || pinnedWo[k].has(nextIso)) ? -0.35 : 0;
+          const dow = parseIsoUtc(iso).getUTCDay();
+          const rot = ((dow + idx + w * 2 + sd) % 5) * 0.05;
+          return overCap + offCount[iso] * 2 + isAdj + rot;
+        };
+
+        for (let round = 0; round < 2; round++) {
+          const rotKeys = keys.map((k, i) => ({ k, i, order: (i + w + round + sd) % n })).sort((a, b) => a.order - b.order);
+          rotKeys.forEach(({ k, i }) => {
+            if (needMap[k] <= 0) return;
+            const candidates = weekdayDays.filter((iso) => !pinnedWo[k].has(iso) && !isLockedWork(k, iso));
+            if (!candidates.length) return;
+            candidates.sort((a, b) => scoreWeekdayCandidate(k, a, i) - scoreWeekdayCandidate(k, b, i));
+            const pick = candidates[0];
+            pinnedWo[k].add(pick);
+            offCount[pick]++;
+            needMap[k]--;
+          });
+        }
+
+        // Gentle fallback if an agent still needs WOs (e.g., all weekdays locked WORK or tight cap)
+        keys.forEach((k) => {
+          if (needMap[k] <= 0) return;
+          const fallback = wkIsos
+            .filter((iso) => !pinnedWo[k].has(iso) && !isLockedWork(k, iso))
+            .sort((a, b) => offCount[a] - offCount[b]);
+          for (const iso of fallback) {
+            if (needMap[k] <= 0) break;
+            pinnedWo[k].add(iso);
+            offCount[iso]++;
+            needMap[k]--;
+            const dow = parseIsoUtc(iso).getUTCDay();
+            if (dow === 6) { wkndOffCounts[k]++; satOffCounts[k]++; }
+            else if (dow === 0) { wkndOffCounts[k]++; sunOffCounts[k]++; }
+          }
+        });
+
         wkStart = addDaysIso(wkStart, 7);
         w++;
       }
 
-      // Apply manual verbal Week Off overrides on top of the base matrix before rebalancing M/C
-      if (manualOverrides && typeof manualOverrides === 'object') {
-        keys.forEach((k) => {
-          const ovMap = manualOverrides[k];
-          if (!ovMap || typeof ovMap !== 'object') return;
-          isos.forEach((iso) => {
-            const ov = ovMap[iso];
-            if (ov === 'WO') pinnedWo[k].add(iso);
-            else if (ov === 'WORK') pinnedWo[k].delete(iso);
-          });
-        });
-      }
-
-      // Pass 3: Assign Maker (M) & Checker (C) fairly (4–3 HC => 1C; 5 HC => 4M/1C; 6 HC => 4M/2C)
+      // Pass 3: Assign EXACTLY 2 Checkers on weekdays (Mon–Fri) and 1 Checker on weekends (Sat–Sun)
       isos.forEach((iso, idx) => {
+        const dow = parseIsoUtc(iso).getUTCDay();
+        const isWknd = dow === 0 || dow === 6;
         const workingKeys = keys.filter((k) => !pinnedWo[k].has(iso));
-        const split = workingKeys.length <= 4
-          ? resolveAutoCaptureSplit(workingKeys.length)
-          : resolveMakerCheckerSplit(workingKeys.length, 'HC_RULE', DEFAULT_HC_SPLIT_RULES, 2);
+        const targetCheckers = workingKeys.length === 0
+          ? 0
+          : (isWknd ? 1 : Math.min(workingKeys.length, 2));
+        const prevIso = addDaysIso(iso, -1);
+
         const sorted = workingKeys.slice().sort((ka, kb) => {
-          const cDiff = (checkerCounts[ka] || 0) - (checkerCounts[kb] || 0);
-          if (cDiff !== 0) return cDiff;
-          return ((keys.indexOf(ka) + idx + sd) % n) - ((keys.indexOf(kb) + idx + sd) % n);
+          if (isWknd && wkndCheckerCounts[ka] !== wkndCheckerCounts[kb]) {
+            return wkndCheckerCounts[ka] - wkndCheckerCounts[kb];
+          }
+          if (checkerCounts[ka] !== checkerCounts[kb]) {
+            return checkerCounts[ka] - checkerCounts[kb];
+          }
+          const consecA = lastCheckerIso[ka] === prevIso ? 1 : 0;
+          const consecB = lastCheckerIso[kb] === prevIso ? 1 : 0;
+          if (consecA !== consecB) return consecA - consecB;
+          const tieA = (keys.indexOf(ka) + idx * 2 + sd) % n;
+          const tieB = (keys.indexOf(kb) + idx * 2 + sd) % n;
+          return tieA - tieB;
         });
-        const checkerSet = new Set(sorted.slice(0, split.checkers));
+
+        const checkerSet = new Set(sorted.slice(0, targetCheckers));
         keys.forEach((k) => {
-          if (pinnedWo[k].has(iso)) draftCells[k][iso] = 'WO';
-          else if (checkerSet.has(k)) { draftCells[k][iso] = 'C'; checkerCounts[k]++; }
-          else draftCells[k][iso] = 'M';
+          if (pinnedWo[k].has(iso)) {
+            draftCells[k][iso] = 'WO';
+          } else if (checkerSet.has(k)) {
+            draftCells[k][iso] = 'C';
+            checkerCounts[k]++;
+            lastCheckerIso[k] = iso;
+            if (isWknd) wkndCheckerCounts[k]++;
+          } else {
+            draftCells[k][iso] = 'M';
+          }
         });
       });
 
       return draftCells;
+    }
+
+    // Compute per-agent fairness metrics for Sat/Sun Week Offs & Checker duties
+    function computeFairnessMetrics(cellsMap, rosterAgents, isos) {
+      const byAgent = {};
+      const wkndVals = [];
+      const cVals = [];
+      const wkndCVals = [];
+      (rosterAgents || []).forEach((a) => {
+        const k = getAgentKey(a);
+        const row = { wo: 0, wkndWo: 0, satWo: 0, sunWo: 0, c: 0, wkndC: 0, m: 0 };
+        (isos || []).forEach((iso) => {
+          const code = String((cellsMap && cellsMap[k] && cellsMap[k][iso]) || '').toUpperCase();
+          const dow = parseIsoUtc(iso).getUTCDay();
+          const isWknd = dow === 0 || dow === 6;
+          if (code === 'WO') {
+            row.wo++;
+            if (dow === 6) { row.wkndWo++; row.satWo++; }
+            else if (dow === 0) { row.wkndWo++; row.sunWo++; }
+          } else if (code === 'C') {
+            row.c++;
+            if (isWknd) row.wkndC++;
+          } else if (code === 'M' || code === 'P' || code === 'HD') {
+            row.m++;
+          }
+        });
+        byAgent[k] = row;
+        wkndVals.push(row.wkndWo);
+        cVals.push(row.c);
+        wkndCVals.push(row.wkndC);
+      });
+      const minOf = (arr) => (arr.length ? Math.min.apply(null, arr) : 0);
+      const maxOf = (arr) => (arr.length ? Math.max.apply(null, arr) : 0);
+      const wkndMin = minOf(wkndVals);
+      const wkndMax = maxOf(wkndVals);
+      const cMin = minOf(cVals);
+      const cMax = maxOf(cVals);
+      const wkndCMin = minOf(wkndCVals);
+      const wkndCMax = maxOf(wkndCVals);
+      return {
+        byAgent,
+        wkndMin,
+        wkndMax,
+        cMin,
+        cMax,
+        wkndCMin,
+        wkndCMax,
+        fairWknd: (wkndMax - wkndMin) <= 1,
+        fairChecker: (cMax - cMin) <= 1
+      };
     }
 
     function computeDraftAnalytics(draft, rosterAgents, minHc) {
@@ -860,7 +987,7 @@
         else if (dateOrderPref === 'DMY') { day = a; mo = b; }
         else if (a > 12 && b <= 12) { day = a; mo = b; }
         else if (b > 12 && a <= 12) { mo = a; day = b; }
-        else { day = a; mo = b; }
+        else { day = a; mo = b; } // India default DMY
         if (mo >= 1 && mo <= 12 && day >= 1 && day <= 31) return `${y}-${pad2(mo)}-${pad2(day)}`;
       }
       return null;
@@ -871,16 +998,16 @@
       if (!clean) return { kind: 'BLANK', code: '' };
       if (/^[-–—_.]+$/.test(clean) || /^n\/?a$/i.test(clean)) return { kind: 'BLANK', code: '' };
       const up = clean.toUpperCase();
-      if (['M', 'MAKER', 'MAKER (M)', 'PRESENT (MAKER)', 'MKR'].includes(up)) return { kind: 'CODE', code: 'M' };
+      if (['M', 'MAKER', 'MAKER (M)', 'PRESENT (MAKER)', 'PRESENT (MAKER) (P)', 'MKR'].includes(up)) return { kind: 'CODE', code: 'M' };
       if (['P', 'PRESENT'].includes(up)) return { kind: 'CODE', code: 'P' };
-      if (['C', 'CHECKER', 'CHECKER (C)', 'PRESENT (CHECKER)', 'CHK', 'CHECK'].includes(up)) return { kind: 'CODE', code: 'C' };
-      if (['WO', 'W/O', 'WEEK OFF', 'WEEKOFF', 'OFF', 'W.O'].includes(up)) return { kind: 'CODE', code: 'WO' };
-      if (['SL', 'SICK', 'SICK LEAVE'].includes(up)) return { kind: 'CODE', code: 'SL' };
-      if (['PL', 'PRIVILEGE', 'PRIVILEGE LEAVE', 'EL', 'CL'].includes(up)) return { kind: 'CODE', code: 'PL' };
+      if (['C', 'CHECKER', 'CHECKER (C)', 'PRESENT (CHECKER)', 'PRESENT (CHECKER) (C)', 'CHK', 'CHECK'].includes(up)) return { kind: 'CODE', code: 'C' };
+      if (['WO', 'W/O', 'WEEK OFF', 'WEEKOFF', 'WEEK OFF (WO)', 'OFF', 'W.O'].includes(up)) return { kind: 'CODE', code: 'WO' };
+      if (['SL', 'SICK', 'SICK LEAVE', 'SICK LEAVE (SL)'].includes(up)) return { kind: 'CODE', code: 'SL' };
+      if (['PL', 'PRIVILEGE', 'PRIVILEGE LEAVE', 'PRIVILEGE LEAVE (PL)', 'EL', 'CL'].includes(up)) return { kind: 'CODE', code: 'PL' };
       if (['TR', 'TRAINING', 'INDUCTION', 'CERTIFICATION', 'CERT', 'TRAIN'].includes(up)) return { kind: 'CODE', code: 'TR' };
-      if (['HD', 'HALF DAY', 'HALFDAY'].includes(up)) return { kind: 'CODE', code: 'HD' };
-      if (['MH', 'MANDATORY HOLIDAY', 'HOLIDAY', 'PUBLIC HOLIDAY', 'NATIONAL HOLIDAY', 'PH'].includes(up)) return { kind: 'CODE', code: 'MH' };
-      if (['OH', 'OPTIONAL HOLIDAY', 'OPT HOL', 'OPT. HOL', 'RH'].includes(up)) return { kind: 'CODE', code: 'OH' };
+      if (['HD', 'HALF DAY', 'HALFDAY', 'HALF DAY (HD)'].includes(up)) return { kind: 'CODE', code: 'HD' };
+      if (['MH', 'MANDATORY HOLIDAY', 'MANDATORY HOLIDAY (MH)', 'HOLIDAY', 'PUBLIC HOLIDAY', 'NATIONAL HOLIDAY', 'PH'].includes(up)) return { kind: 'CODE', code: 'MH' };
+      if (['OH', 'OPTIONAL HOLIDAY', 'OPTIONAL HOLIDAY (OH)', 'OPT HOL', 'OPT. HOL', 'RH'].includes(up)) return { kind: 'CODE', code: 'OH' };
       if (up.includes('CHECKER')) return { kind: 'CODE', code: 'C' };
       if (up.includes('MAKER')) return { kind: 'CODE', code: 'M' };
       if (up.includes('WEEK OFF') || up.includes('WEEKOFF')) return { kind: 'CODE', code: 'WO' };
@@ -893,7 +1020,7 @@
       return { kind: 'UNKNOWN', code: clean };
     }
 
-    // RFC-4180-safe TSV/CSV parser preserving leading empty columns & quoted multi-line headers
+    // RFC-4180-safe TSV/CSV grid parser preserving leading empty columns & quoted multi-line headers
     function parseDelimitedGrid(rawText) {
       const normalized = String(rawText || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
       const sampleLines = normalized.split('\n').slice(0, 12);
@@ -911,8 +1038,8 @@
         const next = normalized[i + 1];
         if (inQuotes) {
           if (ch === '"' && next === '"') { cell += '"'; i++; }
-          else if (ch === '"') inQuotes = false;
-          else cell += ch;
+          else if (ch === '"') { inQuotes = false; }
+          else { cell += ch; }
         } else if (ch === '"' && cell.length === 0) {
           inQuotes = true;
         } else if (ch === delim) {
@@ -937,21 +1064,34 @@
       let dmyEvidence = 0;
       let mdyEvidence = 0;
       headerCells.forEach((c) => {
-        const m = /^(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?$/.exec(String(c || '').trim());
+        const s = String(c || '').trim();
+        const m = /^(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?$/.exec(s);
         if (!m) return;
         const a = Number(m[1]); const b = Number(m[2]);
         if (a > 12 && b <= 12) dmyEvidence++;
         else if (b > 12 && a <= 12) mdyEvidence++;
       });
-      return mdyEvidence > dmyEvidence ? 'MDY' : 'DMY';
+      if (mdyEvidence > dmyEvidence) return 'MDY';
+      return 'DMY';
     }
 
     function parseSpreadsheetText(rawText, agentsList, dateOrderPref = 'AUTO', fallbackYear = 2026) {
       const result = {
-        updates: {}, clears: {}, emails: {}, dates: [], matchedAgents: [],
-        skippedOffRoster: [], unmatchedRows: [], unparsedHeaders: [],
-        duplicateDates: [], unrecognizedCodes: [], warnings: [],
-        matchedCells: 0, clearedCells: 0, headerRowIdx: -1, detectedOrder: 'DMY'
+        updates: {},
+        clears: {},
+        emails: {},
+        dates: [],
+        matchedAgents: [],
+        skippedOffRoster: [],
+        unmatchedRows: [],
+        unparsedHeaders: [],
+        duplicateDates: [],
+        unrecognizedCodes: [],
+        warnings: [],
+        matchedCells: 0,
+        clearedCells: 0,
+        headerRowIdx: -1,
+        detectedOrder: 'DMY'
       };
       const txt = String(rawText || '').trim();
       if (!txt) return result;
@@ -963,9 +1103,11 @@
       const grid = parseDelimitedGrid(rawText);
       if (!grid.length) return result;
 
+      // Pick the row with the most parseable date cells (avoids title rows)
       let bestIdx = -1;
       let bestDateCount = 0;
-      for (let r = 0; r < Math.min(12, grid.length); r++) {
+      const scanMax = Math.min(12, grid.length);
+      for (let r = 0; r < scanMax; r++) {
         const order = detectRowDateOrder(grid[r], dateOrderPref);
         let cnt = 0;
         grid[r].forEach((c) => { if (parseFlexibleDate(c, order, fallbackYear)) cnt++; });
@@ -1022,7 +1164,7 @@
       result.dates = Array.from(dateSeen).sort();
 
       const validAgents = Array.isArray(agentsList) ? agentsList : [];
-      const firstDateCol = Math.min(...dateCols);
+      const firstDateCol = Math.min.apply(null, dateCols);
       const unknownSet = new Set();
 
       for (let r = bestIdx + 1; r < grid.length; r++) {
@@ -1057,7 +1199,7 @@
 
         if (!matched) {
           const label = String((empNameCol >= 0 && cols[empNameCol]) || (empIdCol >= 0 && cols[empIdCol]) || cols[0] || '').trim();
-          if (label && !/total|count|summary|hc\b|maker|checker/i.test(label)) {
+          if (label && !/total|count|summary|hc\b|maker|checker|wo count/i.test(label)) {
             result.unmatchedRows.push(label);
           }
           continue;
@@ -1069,6 +1211,7 @@
           continue;
         }
         if (!result.matchedAgents.includes(matched.empName)) result.matchedAgents.push(matched.empName);
+
         if (emailCol >= 0 && cols[emailCol] && isValidEmail(cols[emailCol])) {
           result.emails[key] = normalizeEmail(cols[emailCol]);
         }
@@ -1110,11 +1253,12 @@
       return u;
     }
 
-    /* -------------------- 6. HOLIDAY CALENDAR, .ICS & YEARLY SYNC HELPERS -------------------- */
+    /* -------------------- 6. HOLIDAY CALENDAR FETCH & .ICS PARSER -------------------- */
     function parseIcsHolidays(icsText) {
       const out = [];
       const unfolded = String(icsText || '').replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '');
-      unfolded.split(/BEGIN:VEVENT/i).slice(1).forEach((ev) => {
+      const events = unfolded.split(/BEGIN:VEVENT/i).slice(1);
+      events.forEach((ev) => {
         const dtM = /DTSTART[^:\r\n]*:(\d{4})(\d{2})(\d{2})/i.exec(ev);
         const sumM = /SUMMARY[^:\r\n]*:([^\r\n]+)/i.exec(ev);
         if (!dtM || !sumM) return;
@@ -1128,7 +1272,8 @@
 
     async function fetchLiveCalendarHolidays(year) {
       const yr = Number(year) || 2027;
-      let combined = yr === 2027 ? OFFICIAL_2027_HOLIDAYS.slice() : [];
+      const builtin = OFFICIAL_2027_HOLIDAYS.filter((h) => h.iso.startsWith(`${yr}-`));
+      let combined = [...builtin];
       let usedLiveApi = false;
       try {
         const resp = await fetch(`https://date.nager.at/api/v3/PublicHolidays/${yr}/IN`);
@@ -1155,7 +1300,8 @@
     }
 
     function normalizeCalendarYears(rawYears) {
-      const set = new Set([2025, 2026, 2027, 2028]);
+      const base = [2025, 2026, 2027, 2028];
+      const set = new Set(base);
       if (Array.isArray(rawYears)) {
         rawYears.forEach((y) => {
           const n = Math.floor(Number(y));
@@ -1193,8 +1339,11 @@
         let parts = [];
         if (line.includes('\t')) parts = line.split('\t').map((p) => p.trim());
         else if (line.includes('|')) parts = line.split('|').map((p) => p.trim());
-        else if (line.includes(',')) parts = (parseDelimitedGrid(line)[0] || []).map((p) => String(p || '').trim());
-        else parts = [line];
+        else if (line.includes(',')) {
+          parts = (parseDelimitedGrid(line)[0] || []).map((p) => String(p || '').trim());
+        } else {
+          parts = [line];
+        }
 
         let foundIso = null;
         let datePartIdx = -1;
@@ -1214,27 +1363,33 @@
             const up = p.toUpperCase();
             if (/^(OH|MH|OPTIONAL|MANDATORY|PUBLIC|NATIONAL|RESTRICTED|RH|PH|GAZETTED|OPTIONAL HOLIDAY|MANDATORY HOLIDAY)$/.test(up)) return false;
             if (/^(SUN|MON|TUE|TUES|WED|THU|THUR|THURS|FRI|SAT)(DAY)?$/i.test(p)) return false;
-            return !/^\d{1,3}$/.test(p);
+            if (/^\d{1,3}$/.test(p)) return false;
+            return true;
           });
           const name = (nameCandidates.sort((a, b) => b.length - a.length)[0] || 'Holiday').replace(/^[-–—:\s]+|[-–—:\s]+$/g, '');
-          const type = explicitType || (/optional|restricted|\(oh\)/i.test(name) ? 'OH' : 'MH');
+          const inferredType = explicitType || (/optional|restricted|\beve\b|\(oh\)/i.test(name) ? 'OH' : 'MH');
           yearsSet.add(Number(foundIso.slice(0, 4)));
-          parsed.push({ iso: foundIso, name, type, source: 'Yearly Calendar Paste', note: type === 'OH' ? 'Optional' : 'Mandatory' });
+          parsed.push({ iso: foundIso, name, type: inferredType, source: 'Yearly Calendar Paste', note: inferredType === 'MH' ? 'Mandatory' : 'Optional' });
         } else {
           const matchIso = /^(\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}|\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}|\d{1,2}[\s\-.,]+[a-zA-Z]{3,9}(?:[\s\-.,]+\d{2,4})?|[a-zA-Z]{3,9}[\s\-.,]+\d{1,2}(?:[\s\-.,]+\d{2,4})?)/.exec(line);
           if (!matchIso) { skippedLines++; return; }
           const iso = parseFlexibleDate(matchIso[1], 'AUTO', defaultYear);
           if (!iso) { skippedLines++; return; }
           let rest = line.slice(matchIso[0].length).replace(/^[\s\-–—:|,]+/, '').trim();
-          if (/\(\s*OH\s*\)|\boptional\b|\brestricted\b/i.test(rest)) explicitType = 'OH';
+          if (/\(\s*OH\s*\)|\boptional\b|\brestricted\b|\beve\b/i.test(rest)) explicitType = 'OH';
           else if (/\(\s*MH\s*\)|\bmandatory\b|\bpublic\b/i.test(rest)) explicitType = 'MH';
           rest = rest.replace(/\(\s*(?:MH|OH)\s*\)/gi, '').replace(/\s[-–—|]\s*(?:MH|OH|Mandatory|Optional)\s*$/i, '').trim();
+          const finalType = explicitType || 'MH';
           yearsSet.add(Number(iso.slice(0, 4)));
-          parsed.push({ iso, name: rest || 'Holiday', type: explicitType || 'MH', source: 'Yearly Calendar Paste', note: explicitType === 'OH' ? 'Optional' : 'Mandatory' });
+          parsed.push({ iso, name: rest || 'Holiday', type: finalType, source: 'Yearly Calendar Paste', note: finalType === 'MH' ? 'Mandatory' : 'Optional' });
         }
       });
 
-      return { holidays: normalizeHolidaysList(parsed), years: Array.from(yearsSet).sort((a, b) => a - b), skippedLines };
+      return {
+        holidays: normalizeHolidaysList(parsed),
+        years: Array.from(yearsSet).sort((a, b) => a - b),
+        skippedLines
+      };
     }
 
     function buildFullYearMonths(year) {
@@ -1245,7 +1400,7 @@
       });
     }
 
-    // Safely apply holidays to Roster cells (skips pre-hire blanks and protects WO, SL, PL, TR)
+    // Safely apply yearly calendar holidays (MH/OH) while protecting pre-hire blanks & WO/SL/PL/TR
     function applyHolidaysToRosterCells(prevCells, rosterAgents, holidaysList, targetYear, syncMode) {
       const mode = syncMode || 'BADGES_ONLY';
       if (mode === 'BADGES_ONLY') {
@@ -1258,11 +1413,11 @@
       const touchedSet = new Set();
       let changedCount = 0;
 
-      const firstShiftByKey = {};
+      const firstActiveIsoByAgent = {};
       (rosterAgents || []).forEach((a) => {
         const k = getAgentKey(a);
-        const dates = Object.keys(nextCells[k] || {}).sort();
-        if (dates.length > 0) firstShiftByKey[k] = dates[0];
+        const agDates = Object.keys(nextCells[k] || {}).sort();
+        if (agDates.length > 0) firstActiveIsoByAgent[k] = agDates[0];
       });
 
       targetHolidays.forEach((hol) => {
@@ -1270,14 +1425,20 @@
         if (mode === 'MH_ONLY_BLANKS' && isOh) return;
         const holCode = isOh ? 'OH' : 'MH';
 
-        rosterAgents.forEach((a) => {
+        (rosterAgents || []).forEach((a) => {
           const k = getAgentKey(a);
           if (!nextCells[k]) nextCells[k] = {};
-          const firstIso = firstShiftByKey[k];
-          if (firstIso && hol.iso < firstIso) return; // Never stamp pre-hire blank dates
           const cur = String(nextCells[k][hol.iso] || '').toUpperCase();
-          if (cur === holCode || cur === 'WO' || cur === 'SL' || cur === 'PL' || cur === 'TR') return;
-          if ((mode === 'BLANKS_MH_OH' || mode === 'MH_ONLY_BLANKS') && cur) return;
+          if (cur === holCode) return;
+
+          const firstIso = firstActiveIsoByAgent[k];
+          if (!cur && firstIso && hol.iso < firstIso) return;
+
+          if (mode === 'BLANKS_MH_OH' || mode === 'MH_ONLY_BLANKS') {
+            if (cur) return;
+          } else if (mode === 'STAMP_KEEP_OFF') {
+            if (cur === 'WO' || cur === 'SL' || cur === 'PL' || cur === 'TR') return;
+          }
 
           nextCells[k][hol.iso] = holCode;
           changedCount++;
@@ -1293,25 +1454,492 @@
 
     function computeYearDayCounts(year, cells, rosterAgents, holidaysMap) {
       const map = {};
+      const months = buildFullYearMonths(year);
       let staffedDays = 0; let blankDays = 0; let mhCount = 0; let ohCount = 0; let totalDays = 0;
-      buildFullYearMonths(year).forEach((mo) => {
+
+      months.forEach((mo) => {
         mo.isos.forEach((iso) => {
           totalDays++;
-          let hc = 0; let m = 0; let c = 0; let wo = 0; let anyCell = false;
-          rosterAgents.forEach((a) => {
+          let hc = 0; let m = 0; let c = 0; let wo = 0; let sl = 0; let pl = 0; let mh = 0; let oh = 0; let anyCell = false;
+          (rosterAgents || []).forEach((a) => {
             const code = String((cells[getAgentKey(a)] && cells[getAgentKey(a)][iso]) || '').toUpperCase();
             if (code) anyCell = true;
             if (code === 'M' || code === 'P' || code === 'HD') { m++; hc++; }
             else if (code === 'C') { c++; hc++; }
             else if (code === 'WO') wo++;
+            else if (code === 'SL') sl++;
+            else if (code === 'PL') pl++;
+            else if (code === 'MH') mh++;
+            else if (code === 'OH') oh++;
           });
           const hol = holidaysMap && holidaysMap[iso] ? holidaysMap[iso] : null;
           if (hol) { if (hol.type === 'OH') ohCount++; else mhCount++; }
           if (anyCell) staffedDays++; else blankDays++;
-          map[iso] = { hc, m, c, wo, anyCell, hol };
+          map[iso] = { hc, m, c, wo, sl, pl, mh, oh, anyCell, hol };
         });
       });
+
       return { map, totalDays, staffedDays, blankDays, mhCount, ohCount };
+    }
+
+    /* -------------------- 6B. SHEET COPY/DOWNLOAD & WHATSAPP IMAGE EXPORT -------------------- */
+    function formatHeaderForSheet(iso) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+      if (!m) return String(iso || '');
+      return `${Number(m[3])}-${MONTH_SHORT[Number(m[2]) - 1]}-${m[1]}`;
+    }
+
+    // Build clean TSV (for instant Google Sheets / Excel paste) or CSV (for file download)
+    // Header format matches parseSpreadsheetText seamlessly (e.g. "4-Jan-2027")
+    function buildRosterDelimitedText(rosterAgents, isos, cellsMap, delim = '\t') {
+      const esc = (v) => {
+        const s = String(v === undefined || v === null ? '' : v);
+        if (delim === ',') return `"${s.replace(/"/g, '""')}"`;
+        return s.replace(/[\t\r\n]+/g, ' ');
+      };
+      const header = ['Emp ID', 'Emp Name', 'Email'].concat((isos || []).map(formatHeaderForSheet)).map(esc).join(delim);
+      const rows = (rosterAgents || []).map((a) => {
+        const k = getAgentKey(a);
+        const cols = [k, a.empName, a.email || ''].concat((isos || []).map((iso) => String((cellsMap && cellsMap[k] && cellsMap[k][iso]) || '').toUpperCase()));
+        return cols.map(esc).join(delim);
+      });
+      // Append clean daily HC summary rows (safe if pasted back into VCIP Roster)
+      const countRow = (label, fn) => {
+        const cols = ['', label, ''].concat((isos || []).map((iso) => {
+          let total = 0;
+          (rosterAgents || []).forEach((a) => {
+            const c = String((cellsMap && cellsMap[getAgentKey(a)] && cellsMap[getAgentKey(a)][iso]) || '').toUpperCase();
+            if (fn(c)) total++;
+          });
+          return total;
+        }));
+        return cols.map(esc).join(delim);
+      };
+      rows.push(countRow('Working HC', (c) => c === 'M' || c === 'P' || c === 'HD' || c === 'C'));
+      rows.push(countRow('Maker Count', (c) => c === 'M' || c === 'P' || c === 'HD'));
+      rows.push(countRow('Checker Count', (c) => c === 'C'));
+      rows.push(countRow('WO Count', (c) => c === 'WO'));
+      return [header].concat(rows).join('\n');
+    }
+
+    function downloadRosterCsvFile(filename, rosterAgents, isos, cellsMap) {
+      const csvBody = '\uFEFF' + buildRosterDelimitedText(rosterAgents, isos, cellsMap, ',');
+      const blob = new Blob([csvBody], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
+
+    function buildWhatsAppTextSummary(title, rosterAgents, isos, cellsMap, holidaysMap, isDraft) {
+      const lines = [`*VCIP Roster${isDraft ? ' (Draft)' : ''} — ${title}*`];
+      (isos || []).slice(0, 14).forEach((iso) => {
+        const dt = parseIsoUtc(iso);
+        const holObj = holidaysMap && holidaysMap[iso];
+        const hol = holObj ? ` [${holObj.type}: ${holObj.name}]` : '';
+        const makers = []; const checkers = []; const wos = []; const leaves = [];
+        (rosterAgents || []).forEach((a) => {
+          const c = String((cellsMap && cellsMap[getAgentKey(a)] && cellsMap[getAgentKey(a)][iso]) || '').toUpperCase();
+          const first = String(a.empName || '').split(' ')[0];
+          if (c === 'M' || c === 'P' || c === 'HD') makers.push(first);
+          else if (c === 'C') checkers.push(first);
+          else if (c === 'WO') wos.push(first);
+          else if (c === 'SL' || c === 'PL' || c === 'MH' || c === 'OH' || c === 'TR') leaves.push(`${first}(${c})`);
+        });
+        lines.push('');
+        lines.push(`*${DAY_SHORT[dt.getUTCDay()]} ${formatIsoToDmy(iso)}*${hol}`);
+        if (makers.length) lines.push(`🟢 M (${makers.length}): ${makers.join(', ')}`);
+        if (checkers.length) lines.push(`🟡 C (${checkers.length}): ${checkers.join(', ')}`);
+        if (wos.length) lines.push(`⚪ WO (${wos.length}): ${wos.join(', ')}`);
+        if (leaves.length) lines.push(`📌 Other: ${leaves.join(', ')}`);
+      });
+      if ((isos || []).length > 14) {
+        lines.push('');
+        lines.push(`_…and ${(isos || []).length - 14} more day(s) in the attached image._`);
+      }
+      return lines.join('\n');
+    }
+
+    function drawRoundRect(ctx, x, y, w, h, r) {
+      const rr = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + rr, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rr);
+      ctx.arcTo(x + w, y + h, x, y + h, rr);
+      ctx.arcTo(x, y + h, x, y, rr);
+      ctx.arcTo(x, y, x + w, y, rr);
+      ctx.closePath();
+    }
+
+    function getCanvasPillPalette(code, darkCard) {
+      if (darkCard) {
+        const dm = {
+          M:  { bg: '#064e3b', border: '#10b981', text: '#a7f3d0' },
+          P:  { bg: '#064e3b', border: '#10b981', text: '#a7f3d0' },
+          C:  { bg: '#78350f', border: '#f59e0b', text: '#fde68a' },
+          WO: { bg: '#334155', border: '#64748b', text: '#e2e8f0' },
+          SL: { bg: '#7f1d1d', border: '#ef4444', text: '#fecaca' },
+          PL: { bg: '#713f12', border: '#eab308', text: '#fef08a' },
+          TR: { bg: '#0c4a6e', border: '#38bdf8', text: '#bae6fd' },
+          HD: { bg: '#7c2d12', border: '#f97316', text: '#fed7aa' },
+          MH: { bg: '#581c87', border: '#a855f7', text: '#e9d5ff' },
+          OH: { bg: '#701a75', border: '#d946ef', text: '#f5d0fe' }
+        };
+        return dm[code] || { bg: '#1e293b', border: '#334155', text: '#64748b' };
+      }
+      const lm = {
+        M:  { bg: '#d1fae5', border: '#6ee7b7', text: '#065f46' },
+        P:  { bg: '#d1fae5', border: '#6ee7b7', text: '#065f46' },
+        C:  { bg: '#fef3c7', border: '#fcd34d', text: '#92400e' },
+        WO: { bg: '#f1f5f9', border: '#cbd5e1', text: '#334155' },
+        SL: { bg: '#fee2e2', border: '#fca5a5', text: '#991b1b' },
+        PL: { bg: '#fef9c3', border: '#facc15', text: '#713f12' },
+        TR: { bg: '#e0f2fe', border: '#7dd3fc', text: '#0c4a6e' },
+        HD: { bg: '#ffedd5', border: '#fdba74', text: '#9a3412' },
+        MH: { bg: '#f3e8ff', border: '#d8b4fe', text: '#581c87' },
+        OH: { bg: '#fae8ff', border: '#f0abfc', text: '#701a75' }
+      };
+      return lm[code] || { bg: '#f8fafc', border: '#e2e8f0', text: '#94a3b8' };
+    }
+
+    const CANVAS_AVATAR_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#0ea5e9', '#f43f5e', '#a855f7', '#06b6d4'];
+
+    // Crisp 2x Retina HTML5 Canvas PNG generator for WhatsApp sharing
+    function renderRosterPngBlob(opts) {
+      return new Promise((resolve, reject) => {
+        try {
+          const {
+            title, subtitle, rosterAgents, isos, cells, holidaysMap,
+            isDraft, darkCard, showFairnessCols, istStamp
+          } = opts;
+          const agents = Array.isArray(rosterAgents) ? rosterAgents : [];
+          const dates = Array.isArray(isos) ? isos : [];
+          const fair = computeFairnessMetrics(cells, agents, dates);
+
+          const padX = 28;
+          const headerH = 122;
+          const tableHeaderH = 56;
+          const rowH = 44;
+          const hcRowH = 48;
+          const footerH = 42;
+          const agentColW = 198;
+          const fairColW = showFairnessCols ? 116 : 0;
+          const dayColW = dates.length <= 7 ? 88 : (dates.length <= 14 ? 62 : 42);
+          const tableW = agentColW + dates.length * dayColW + fairColW;
+          const logicalW = Math.max(760, tableW + padX * 2);
+          const logicalH = headerH + tableHeaderH + agents.length * rowH + hcRowH + footerH + 24;
+          const scale = dates.length > 21 ? 1.5 : 2;
+
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(logicalW * scale);
+          canvas.height = Math.round(logicalH * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.scale(scale, scale);
+
+          const bgPage = darkCard ? '#020617' : '#f8fafc';
+          const bgCard = darkCard ? '#0f172a' : '#ffffff';
+          const borderCol = darkCard ? '#1e293b' : '#e2e8f0';
+          const textMain = darkCard ? '#f1f5f9' : '#0f172a';
+          const textMuted = darkCard ? '#94a3b8' : '#64748b';
+          const bgHeaderBand = darkCard ? '#1e293b' : '#f8fafc';
+
+          // Background + outer card
+          ctx.fillStyle = bgPage;
+          ctx.fillRect(0, 0, logicalW, logicalH);
+
+          // Rainbow accent top bar
+          const rb = ctx.createLinearGradient(0, 0, logicalW, 0);
+          rb.addColorStop(0, '#6366f1');
+          rb.addColorStop(0.25, '#3b82f6');
+          rb.addColorStop(0.5, '#10b981');
+          rb.addColorStop(0.75, '#f59e0b');
+          rb.addColorStop(1, '#ec4899');
+          ctx.fillStyle = rb;
+          ctx.fillRect(0, 0, logicalW, 6);
+
+          // Brand badge
+          drawRoundRect(ctx, padX, 24, 42, 42, 12);
+          const bgBrand = ctx.createLinearGradient(padX, 24, padX + 42, 66);
+          bgBrand.addColorStop(0, '#4f46e5');
+          bgBrand.addColorStop(1, '#7c3aed');
+          ctx.fillStyle = bgBrand;
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '900 22px Inter, system-ui, -apple-system, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('V', padX + 21, 46);
+
+          // Title + subtitle
+          ctx.textAlign = 'left';
+          ctx.fillStyle = textMain;
+          ctx.font = '900 21px Inter, system-ui, -apple-system, sans-serif';
+          ctx.fillText(String(title || 'VCIP Roster'), padX + 54, 38);
+          ctx.fillStyle = textMuted;
+          ctx.font = '600 12px Inter, system-ui, -apple-system, sans-serif';
+          ctx.fillText(String(subtitle || `Team Schedule · ${agents.length} Agents · 2C Weekdays · 1C Weekends`), padX + 54, 58);
+
+          // Status badge top-right
+          const statusText = isDraft ? 'DRAFT PREVIEW' : 'PUBLISHED ROSTER';
+          ctx.font = '900 10px Inter, system-ui, -apple-system, sans-serif';
+          const badgeW = ctx.measureText(statusText).width + 24;
+          drawRoundRect(ctx, logicalW - padX - badgeW, 30, badgeW, 26, 13);
+          ctx.fillStyle = isDraft ? (darkCard ? '#312e81' : '#e0e7ff') : (darkCard ? '#064e3b' : '#d1fae5');
+          ctx.fill();
+          ctx.fillStyle = isDraft ? (darkCard ? '#c7d2fe' : '#3730a3') : (darkCard ? '#6ee7b7' : '#065f46');
+          ctx.textAlign = 'center';
+          ctx.fillText(statusText, logicalW - padX - badgeW / 2, 43);
+
+          // Shift legend row
+          const legend = [
+            { code: 'M', label: 'Maker', dot: '#10b981' },
+            { code: 'C', label: 'Checker', dot: '#f59e0b' },
+            { code: 'WO', label: 'Week Off', dot: '#94a3b8' },
+            { code: 'SL', label: 'Sick', dot: '#ef4444' },
+            { code: 'PL', label: 'Privilege', dot: '#eab308' },
+            { code: 'TR', label: 'Training', dot: '#0ea5e9' },
+            { code: 'MH', label: 'Mand. Hol.', dot: '#a855f7' },
+            { code: 'OH', label: 'Opt. Hol.', dot: '#d946ef' }
+          ];
+          let lx = padX;
+          const ly = 84;
+          legend.forEach((lg) => {
+            ctx.font = '700 10px Inter, system-ui, -apple-system, sans-serif';
+            const txt = `${lg.code} ${lg.label}`;
+            const cw = ctx.measureText(txt).width + 26;
+            if (lx + cw > logicalW - padX) return;
+            drawRoundRect(ctx, lx, ly, cw, 22, 11);
+            ctx.fillStyle = darkCard ? '#1e293b' : '#ffffff';
+            ctx.fill();
+            ctx.strokeStyle = borderCol;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(lx + 11, ly + 11, 3.5, 0, Math.PI * 2);
+            ctx.fillStyle = lg.dot;
+            ctx.fill();
+            ctx.fillStyle = darkCard ? '#cbd5e1' : '#334155';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(txt, lx + 19, ly + 11.5);
+            lx += cw + 8;
+          });
+
+          // Table card wrapper
+          const tx = padX;
+          const ty = headerH;
+          const fullTableW = logicalW - padX * 2;
+          const fullTableH = tableHeaderH + agents.length * rowH + hcRowH;
+          drawRoundRect(ctx, tx, ty, fullTableW, fullTableH, 16);
+          ctx.fillStyle = bgCard;
+          ctx.fill();
+          ctx.strokeStyle = borderCol;
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
+
+          ctx.save();
+          drawRoundRect(ctx, tx, ty, fullTableW, fullTableH, 16);
+          ctx.clip();
+
+          // Table header background
+          ctx.fillStyle = bgHeaderBand;
+          ctx.fillRect(tx, ty, fullTableW, tableHeaderH);
+
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = textMuted;
+          ctx.font = '800 10px Inter, system-ui, -apple-system, sans-serif';
+          ctx.fillText('AGENT', tx + 16, ty + tableHeaderH / 2);
+
+          // Date columns
+          const colStartX = tx + agentColW;
+          const actualDayW = (fullTableW - agentColW - fairColW) / Math.max(1, dates.length);
+          const todayIso = getIstDateParts(new Date()).iso;
+
+          dates.forEach((iso, i) => {
+            const cx = colStartX + i * actualDayW;
+            const dt = parseIsoUtc(iso);
+            const isWknd = dt.getUTCDay() === 0 || dt.getUTCDay() === 6;
+            const isToday = iso === todayIso;
+            const hol = holidaysMap && holidaysMap[iso];
+            if (isToday) {
+              ctx.fillStyle = darkCard ? 'rgba(99,102,241,0.22)' : '#eef2ff';
+              ctx.fillRect(cx, ty, actualDayW, tableHeaderH);
+            }
+            ctx.strokeStyle = borderCol;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(cx, ty);
+            ctx.lineTo(cx, ty + fullTableH);
+            ctx.stroke();
+
+            ctx.textAlign = 'center';
+            ctx.fillStyle = isWknd ? '#f43f5e' : textMuted;
+            ctx.font = '800 9px Inter, system-ui, -apple-system, sans-serif';
+            ctx.fillText(DAY_SHORT[dt.getUTCDay()].toUpperCase(), cx + actualDayW / 2, ty + 16);
+            ctx.fillStyle = textMain;
+            ctx.font = dates.length > 20 ? '900 10px Inter, system-ui, sans-serif' : '900 11px Inter, system-ui, sans-serif';
+            ctx.fillText(dates.length > 20 ? String(dt.getUTCDate()) : formatIsoToPortalDate(iso), cx + actualDayW / 2, ty + 32);
+            if (hol) {
+              ctx.fillStyle = hol.type === 'OH' ? '#c026d3' : '#7e22ce';
+              ctx.font = '900 8px Inter, system-ui, sans-serif';
+              ctx.fillText(hol.type, cx + actualDayW / 2, ty + 46);
+            } else if (isToday && dates.length <= 14) {
+              ctx.fillStyle = '#4f46e5';
+              ctx.font = '900 7.5px Inter, system-ui, sans-serif';
+              ctx.fillText('TODAY', cx + actualDayW / 2, ty + 46);
+            }
+          });
+
+          if (showFairnessCols) {
+            const fx = tx + fullTableW - fairColW;
+            ctx.strokeStyle = borderCol;
+            ctx.beginPath();
+            ctx.moveTo(fx, ty);
+            ctx.lineTo(fx, ty + fullTableH);
+            ctx.stroke();
+            ctx.textAlign = 'center';
+            ctx.fillStyle = textMuted;
+            ctx.font = '800 9px Inter, system-ui, sans-serif';
+            ctx.fillText('FAIRNESS', fx + fairColW / 2, ty + 18);
+            ctx.fillText('WO · WKND · C', fx + fairColW / 2, ty + 34);
+          }
+
+          // Agent rows
+          agents.forEach((ag, rIdx) => {
+            const k = getAgentKey(ag);
+            const ry = ty + tableHeaderH + rIdx * rowH;
+            ctx.strokeStyle = borderCol;
+            ctx.beginPath();
+            ctx.moveTo(tx, ry);
+            ctx.lineTo(tx + fullTableW, ry);
+            ctx.stroke();
+
+            // Avatar circle
+            let seedHash = 0;
+            for (let s = 0; s < k.length; s++) seedHash = ((seedHash << 5) - seedHash) + k.charCodeAt(s);
+            ctx.beginPath();
+            ctx.arc(tx + 28, ry + rowH / 2, 13, 0, Math.PI * 2);
+            ctx.fillStyle = CANVAS_AVATAR_COLORS[Math.abs(seedHash) % CANVAS_AVATAR_COLORS.length];
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '800 9.5px Inter, system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(getInitials(ag.empName), tx + 28, ry + rowH / 2 + 0.5);
+
+            // Agent name & Emp ID
+            ctx.textAlign = 'left';
+            ctx.fillStyle = textMain;
+            ctx.font = '800 12px Inter, system-ui, sans-serif';
+            ctx.fillText(String(ag.empName || '').slice(0, 20), tx + 49, ry + 16);
+            ctx.fillStyle = textMuted;
+            ctx.font = '600 9.5px Inter, system-ui, sans-serif';
+            ctx.fillText(k, tx + 49, ry + 30);
+
+            // Shift pills
+            dates.forEach((iso, i) => {
+              const code = String((cells && cells[k] && cells[k][iso]) || '').toUpperCase();
+              const cx = colStartX + i * actualDayW;
+              if (iso === todayIso) {
+                ctx.fillStyle = darkCard ? 'rgba(99,102,241,0.10)' : 'rgba(238,242,255,0.6)';
+                ctx.fillRect(cx, ry, actualDayW, rowH);
+              }
+              const pal = getCanvasPillPalette(code, darkCard);
+              const pillW = Math.min(actualDayW - 8, 56);
+              const pillH = 26;
+              const px = cx + (actualDayW - pillW) / 2;
+              const py = ry + (rowH - pillH) / 2;
+              drawRoundRect(ctx, px, py, pillW, pillH, 8);
+              ctx.fillStyle = pal.bg;
+              ctx.fill();
+              ctx.strokeStyle = pal.border;
+              ctx.lineWidth = 1;
+              ctx.stroke();
+              ctx.fillStyle = pal.text;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.font = dates.length > 20 ? '900 9.5px Inter, system-ui, sans-serif' : '900 11px Inter, system-ui, sans-serif';
+              ctx.fillText(code || '—', cx + actualDayW / 2, ry + rowH / 2 + 0.5);
+            });
+
+            if (showFairnessCols) {
+              const fx = tx + fullTableW - fairColW;
+              const rowStat = fair.byAgent[k] || { wo: 0, wkndWo: 0, c: 0 };
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillStyle = textMain;
+              ctx.font = '800 10.5px Inter, system-ui, sans-serif';
+              ctx.fillText(`${rowStat.wo}W · ${rowStat.wkndWo}Wk · ${rowStat.c}C`, fx + fairColW / 2, ry + rowH / 2 + 0.5);
+            }
+          });
+
+          // Daily HC Summary row
+          const hy = ty + tableHeaderH + agents.length * rowH;
+          ctx.fillStyle = bgHeaderBand;
+          ctx.fillRect(tx, hy, fullTableW, hcRowH);
+          ctx.strokeStyle = darkCard ? '#334155' : '#cbd5e1';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(tx, hy);
+          ctx.lineTo(tx + fullTableW, hy);
+          ctx.stroke();
+
+          ctx.textAlign = 'left';
+          ctx.fillStyle = textMain;
+          ctx.font = '800 10px Inter, system-ui, sans-serif';
+          ctx.fillText('DAILY HC (M · C · W)', tx + 16, hy + hcRowH / 2);
+
+          dates.forEach((iso, i) => {
+            let m = 0; let c = 0; let wo = 0;
+            agents.forEach((a) => {
+              const code = String((cells && cells[getAgentKey(a)] && cells[getAgentKey(a)][iso]) || '').toUpperCase();
+              if (code === 'C') c++;
+              else if (code === 'M' || code === 'P' || code === 'HD') m++;
+              else if (code === 'WO') wo++;
+            });
+            const cx = colStartX + i * actualDayW;
+            ctx.textAlign = 'center';
+            ctx.fillStyle = darkCard ? '#818cf8' : '#4f46e5';
+            ctx.font = '900 11px Inter, system-ui, sans-serif';
+            ctx.fillText(`${m + c} HC`, cx + actualDayW / 2, hy + 17);
+            ctx.fillStyle = textMuted;
+            ctx.font = '700 9.5px Inter, system-ui, sans-serif';
+            ctx.fillText(`${m}·${c}·${wo}`, cx + actualDayW / 2, hy + 33);
+          });
+
+          if (showFairnessCols) {
+            const fx = tx + fullTableW - fairColW;
+            ctx.textAlign = 'center';
+            ctx.fillStyle = textMuted;
+            ctx.font = '800 9px Inter, system-ui, sans-serif';
+            ctx.fillText(`Wknd: ${fair.wkndMin}–${fair.wkndMax}`, fx + fairColW / 2, hy + 17);
+            ctx.fillText(`C: ${fair.cMin}–${fair.cMax}`, fx + fairColW / 2, hy + 33);
+          }
+
+          ctx.restore();
+
+          // Footer
+          const fy = ty + fullTableH + 22;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = textMuted;
+          ctx.font = '600 10.5px Inter, system-ui, sans-serif';
+          ctx.fillText(`VCIP Roster · Team Schedule Portal · Rule: 2 Checkers Mon–Fri, 1 Checker Sat–Sun`, padX, fy);
+          ctx.textAlign = 'right';
+          ctx.fillText(`Generated ${istStamp || getIstDateParts(new Date()).dmy}`, logicalW - padX, fy);
+
+          canvas.toBlob((blob) => {
+            if (blob) resolve(blob);
+            else reject(new Error('PNG export failed'));
+          }, 'image/png');
+        } catch (err) {
+          reject(err);
+        }
+      });
     }
 
     /* -------------------- 7. CHANGE HISTORY & BOOT MIGRATION -------------------- */
@@ -1649,6 +2277,7 @@
       rosterAgents, cells, currentViewerKey, isAdmin, isDark,
       minHc, holidaysMap, onOpenHolidaySchedule, onRestoreDateBaseline,
       onCellChange, onClickAgentName, onOpenFillWeek, onRemoveWeek, onPublishNew,
+      onCopySheet, onDownloadSheet, onShareWhatsApp,
       lastChangeEntry, onViewHistory
     }) {
       const [confirmRemove, setConfirmRemove] = useState(false);
@@ -1686,6 +2315,22 @@
             </div>
             {isAdmin && (
               <div className="flex flex-wrap items-center gap-1.5">
+                {onCopySheet && (
+                  <button type="button" onClick={onCopySheet} title="Copy table for Google Sheets / Excel" className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'}`}>
+                    Copy Sheet
+                  </button>
+                )}
+                {onDownloadSheet && (
+                  <button type="button" onClick={onDownloadSheet} title="Download CSV for Google Sheets / Excel" className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'}`}>
+                    CSV
+                  </button>
+                )}
+                {onShareWhatsApp && (
+                  <button type="button" onClick={onShareWhatsApp} title="Share roster image to WhatsApp" className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-green-600 hover:bg-green-500 text-white text-[11px] font-extrabold">
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.86 9.86 0 0 0 4.79 1.22h.01c5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.79 14.23c-.24.68-1.42 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.93-4.37-.14-.2-1.18-1.57-1.18-2.99 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.77-.36h.55c.18 0 .42-.07.65.5.24.58.82 2 .89 2.15.07.14.12.31.02.5-.1.2-.15.32-.29.49-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.75 1.24 1.61 2.01 1.11.99 2.04 1.3 2.33 1.44.29.15.46.12.63-.07.17-.2.73-.85.92-1.14.2-.29.39-.24.65-.14.27.1 1.69.8 1.98.94.29.15.48.22.55.34.07.12.07.7-.17 1.38z" /></svg>
+                    <span>WhatsApp</span>
+                  </button>
+                )}
                 {onOpenFillWeek && (
                   <button type="button" onClick={onOpenFillWeek} className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold">
                     + Fill Blank Week
@@ -2569,6 +3214,16 @@
       const [activeDateAgent, setActiveDateAgent] = useState(null);
       const [confirmCacheReset, setConfirmCacheReset] = useState(false);
 
+      // WhatsApp Roster Image Share Modal state
+      const [showShareModal, setShowShareModal] = useState(false);
+      const [shareTarget, setShareTarget] = useState(null);
+      const [shareDarkCard, setShareDarkCard] = useState(false);
+      const [sharePreviewUrl, setSharePreviewUrl] = useState('');
+      const [shareBlob, setShareBlob] = useState(null);
+      const [shareGenerating, setShareGenerating] = useState(false);
+      const [shareCopiedText, setShareCopiedText] = useState(false);
+      const [shareCopiedImg, setShareCopiedImg] = useState(false);
+
       const [histSearch, setHistSearch] = useState('');
       const [histActorFilter, setHistActorFilter] = useState('ALL');
       const [histCatFilter, setHistCatFilter] = useState('ALL');
@@ -2643,7 +3298,7 @@
             setShowMoreMenu(false); setShowAdminModal(false); setShowDataModal(false);
             setShowMembersModal(false); setShowPasscodeModal(false); setShowLogoModal(false);
             setShowRequestModal(false); setActiveHolidayModal(null); setActiveDateAgent(null);
-            setShowPublishModal(false); setShowYearlyCalModal(false);
+            setShowPublishModal(false); setShowYearlyCalModal(false); setShowShareModal(false);
           }
         };
         window.addEventListener('keydown', onKey);
@@ -3242,7 +3897,10 @@
           while (mOrCKeys.length < targetMin && woKeys.length > 0) { const bk = woKeys.shift(); setLocal(bk, 'M'); mOrCKeys.push(bk); }
           const split = resolveAutoCaptureSplit(mOrCKeys.length);
           const sorted = mOrCKeys.slice().sort((ka, kb) => ((checkerCount[ka] || 0) - (checkerCount[kb] || 0)) || (((idx + ka.length) % 7) - ((idx + kb.length) % 7)));
-          const checkerSet = new Set(sorted.slice(0, split.checkers));
+          // Enforce exact Checker rule: 2 Checkers on weekdays (Mon–Fri), 1 Checker on weekends (Sat–Sun)
+          const isWkndDay = dow === 0 || dow === 6;
+          const reqCheckers = isWkndDay ? (mOrCKeys.length >= 1 ? 1 : 0) : Math.min(mOrCKeys.length, 2);
+          const checkerSet = new Set(sorted.slice(0, reqCheckers));
           mOrCKeys.forEach((k) => {
             const desired = checkerSet.has(k) ? 'C' : 'M';
             setLocal(k, desired);
@@ -3851,17 +4509,145 @@
 
       const handleExportMonthCsv = () => {
         const isos = getMonthIsos(selectedMonthIso);
-        const esc = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
-        const rows = [['Emp ID', 'Emp Name', 'Email', ...isos.map(formatIsoToDmy)].map(esc).join(',')];
-        rosterAgents.forEach((a) => {
-          const k = getAgentKey(a);
-          rows.push([k, a.empName, a.email || '', ...isos.map((iso) => (cells[k] && cells[k][iso]) || '')].map(esc).join(','));
+        downloadRosterCsvFile(`vcip-roster-${selectedMonthIso}.csv`, rosterAgents, isos, cells);
+        showToast(`Exported ${getMonthLabel(selectedMonthIso)} CSV for Google Sheets / Excel.`);
+      };
+
+      const handleCopyRosterForSheet = useCallback((isos, cellsMap, label) => {
+        const tsv = buildRosterDelimitedText(rosterAgents, isos, cellsMap, '\t');
+        if (copyTextSafe(tsv)) {
+          showToast(`Copied ${label} — paste directly into Google Sheets or Excel (Cmd+V / Ctrl+V)!`);
+        } else {
+          showToast('Clipboard blocked — use Download CSV instead.');
+        }
+      }, [rosterAgents, showToast]);
+
+      const handleDownloadRosterCsv = useCallback((isos, cellsMap, filenameBase, label) => {
+        downloadRosterCsvFile(`${filenameBase}.csv`, rosterAgents, isos, cellsMap);
+        showToast(`Downloaded ${label} CSV for Google Sheets / Excel.`);
+      }, [rosterAgents, showToast]);
+
+      const openShareModal = useCallback((target) => {
+        const nowParts = getIstDateParts(new Date());
+        setShareTarget({
+          ...target,
+          generatedAt: `${nowParts.dmy} ${nowParts.timeStr.slice(0, 5)} IST`
         });
-        const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a'); link.href = url; link.download = `vcip-roster-${selectedMonthIso}.csv`;
-        document.body.appendChild(link); link.click(); document.body.removeChild(link); URL.revokeObjectURL(url);
-        showToast(`Exported ${getMonthLabel(selectedMonthIso)} CSV.`);
+        setShareCopiedText(false);
+        setShareCopiedImg(false);
+        setShowShareModal(true);
+      }, []);
+
+      // Render crisp 2x PNG preview whenever Share modal opens or Light/Dark toggle changes
+      useEffect(() => {
+        if (!showShareModal || !shareTarget) return undefined;
+        let cancelled = false;
+        let activeUrl = '';
+        setShareGenerating(true);
+        setShareBlob(null);
+        setSharePreviewUrl('');
+        renderRosterPngBlob({
+          title: shareTarget.title,
+          subtitle: shareTarget.subtitle,
+          rosterAgents,
+          isos: shareTarget.isos || [],
+          cells: shareTarget.cellsMap || {},
+          holidaysMap,
+          isDraft: Boolean(shareTarget.isDraft),
+          darkCard: shareDarkCard,
+          showFairnessCols: Boolean(shareTarget.showFairnessCols),
+          istStamp: shareTarget.generatedAt
+        }).then((blob) => {
+          if (cancelled || !blob) return;
+          activeUrl = URL.createObjectURL(blob);
+          setShareBlob(blob);
+          setSharePreviewUrl(activeUrl);
+          setShareGenerating(false);
+        }).catch(() => {
+          if (!cancelled) {
+            setShareGenerating(false);
+            showToast('Could not generate roster PNG image.');
+          }
+        });
+        return () => {
+          cancelled = true;
+          if (activeUrl) {
+            try { URL.revokeObjectURL(activeUrl); } catch (e) {}
+          }
+        };
+      }, [showShareModal, shareTarget, shareDarkCard, rosterAgents, holidaysMap, showToast]);
+
+      const shareFileName = useMemo(() => {
+        const clean = String((shareTarget && shareTarget.filenameBase) || `vcip-roster-${istNow.iso}`).replace(/[^a-zA-Z0-9\-_]/g, '-');
+        return `${clean}.png`;
+      }, [shareTarget, istNow.iso]);
+
+      const shareWhatsAppText = useMemo(() => {
+        if (!shareTarget) return '';
+        return buildWhatsAppTextSummary(shareTarget.title, rosterAgents, shareTarget.isos || [], shareTarget.cellsMap || {}, holidaysMap, Boolean(shareTarget.isDraft));
+      }, [shareTarget, rosterAgents, holidaysMap]);
+
+      const handleDownloadSharePng = () => {
+        if (!shareBlob) return;
+        const url = URL.createObjectURL(shareBlob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = shareFileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        showToast(`Downloaded ${shareFileName}!`);
+      };
+
+      const handleCopySharePng = async () => {
+        if (!shareBlob) return;
+        try {
+          if (typeof ClipboardItem !== 'undefined' && navigator.clipboard && navigator.clipboard.write) {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': shareBlob })]);
+            setShareCopiedImg(true);
+            setTimeout(() => setShareCopiedImg(false), 2400);
+            showToast('Copied PNG image! Press Ctrl+V / Cmd+V in WhatsApp Web.');
+            return;
+          }
+        } catch (e) {}
+        showToast('Image clipboard blocked here — click Download PNG to attach in WhatsApp.');
+      };
+
+      const handleShareToWhatsApp = async () => {
+        if (!shareBlob) return;
+        // 1) Best experience on mobile / supported browsers: native share sheet attaches PNG directly to WhatsApp
+        try {
+          if (typeof File !== 'undefined' && navigator.canShare && navigator.share) {
+            const file = new File([shareBlob], shareFileName, { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) {
+              await navigator.share({
+                files: [file],
+                title: (shareTarget && shareTarget.title) || 'VCIP Roster',
+                text: shareWhatsAppText
+              });
+              showToast('Shared roster image!');
+              return;
+            }
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+        // 2) Smooth desktop fallback: download PNG + copy formatted text summary + open WhatsApp Web
+        handleDownloadSharePng();
+        copyTextSafe(shareWhatsAppText);
+        try {
+          window.open(`https://wa.me/?text=${encodeURIComponent(shareWhatsAppText)}`, '_blank', 'noopener,noreferrer');
+        } catch (e) {}
+        showToast('PNG downloaded & text copied — attach the image inside WhatsApp!');
+      };
+
+      const handleCopyWhatsAppText = () => {
+        if (copyTextSafe(shareWhatsAppText)) {
+          setShareCopiedText(true);
+          setTimeout(() => setShareCopiedText(false), 2200);
+          showToast('Copied WhatsApp text summary!');
+        }
       };
 
       const handleExportHistoryCsv = () => {
@@ -4171,6 +4957,8 @@
                               { label: 'Change Admin Passcode', action: () => { setNewPassInput(''); setShowPasscodeModal(true); } },
                               { label: 'Header Logo URL', action: () => { setLogoInput(logoData); setShowLogoModal(true); } },
                               { label: `Undo Last Change (${undoStack.length})`, action: handleUndo, disabled: undoStack.length === 0 },
+                              { label: 'Copy Roster for Sheet (TSV)', action: () => handleCopyRosterForSheet(rosterViewMode === 'MONTH' ? monthIsos : rosterWeekIsos, cells, rosterViewMode === 'MONTH' ? getMonthLabel(selectedMonthIso) : `Week ${formatIsoToShortDmy(rosterWeekIsos[0])}`) },
+                              { label: 'Share Image to WhatsApp', action: () => openShareModal({ title: rosterViewMode === 'MONTH' ? getMonthLabel(selectedMonthIso) : `Week · ${formatIsoToPortalDate(rosterWeekIsos[0])} – ${formatIsoToPortalDate(rosterWeekIsos[6])}`, subtitle: `${rosterAgents.length} Agents · 2 Checkers Mon–Fri · 1 Checker Sat–Sun`, isos: rosterViewMode === 'MONTH' ? monthIsos : rosterWeekIsos, cellsMap: cells, filenameBase: rosterViewMode === 'MONTH' ? `vcip-roster-${selectedMonthIso}` : `vcip-roster-week-${rosterWeekIsos[0]}`, isDraft: false, showFairnessCols: false }) },
                               { label: `Export ${MONTH_SHORT[Number(selectedMonthIso.slice(5, 7)) - 1]} CSV`, action: handleExportMonthCsv }
                             ].map((it) => (
                               <button key={it.label} type="button" disabled={it.disabled} onClick={() => { setShowMoreMenu(false); it.action(); }} className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold ${it.disabled ? 'opacity-40 cursor-not-allowed' : (isDark ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700')}`}>{it.label}</button>
@@ -4351,6 +5139,39 @@
                           <button type="button" onClick={() => { setSelectedYear(Number(selectedMonthIso.slice(0, 4)) || 2027); setRosterViewMode('YEAR'); }} className={`px-3 py-1.5 rounded-lg text-xs font-extrabold ${rosterViewMode === 'YEAR' ? 'bg-purple-600 text-white' : ''}`}>Yearly Calendar</button>
                         </div>
                         <button type="button" onClick={() => { setYearlySyncYear(selectedYear); setShowYearlyCalModal(true); }} className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold ${btnSec}`}>+ Add Yearly Calendar</button>
+                        {rosterViewMode !== 'YEAR' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyRosterForSheet(rosterViewMode === 'MONTH' ? monthIsos : rosterWeekIsos, cells, rosterViewMode === 'MONTH' ? getMonthLabel(selectedMonthIso) : `Week ${formatIsoToShortDmy(rosterWeekIsos[0])}`)}
+                              className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold ${btnSec}`}
+                            >
+                              Copy {rosterViewMode === 'MONTH' ? 'Month' : 'Week'} for Sheet
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadRosterCsv(rosterViewMode === 'MONTH' ? monthIsos : rosterWeekIsos, cells, rosterViewMode === 'MONTH' ? `vcip-roster-${selectedMonthIso}` : `vcip-roster-week-${rosterWeekIsos[0]}`, rosterViewMode === 'MONTH' ? getMonthLabel(selectedMonthIso) : `Week ${formatIsoToShortDmy(rosterWeekIsos[0])}`)}
+                              className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold ${btnSec}`}
+                            >
+                              Download CSV
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openShareModal({
+                                title: rosterViewMode === 'MONTH' ? getMonthLabel(selectedMonthIso) : `Week · ${formatIsoToPortalDate(rosterWeekIsos[0])} – ${formatIsoToPortalDate(rosterWeekIsos[6])}`,
+                                subtitle: `${rosterAgents.length} Agents · Published ${lastSyncStr}`,
+                                isos: rosterViewMode === 'MONTH' ? monthIsos : rosterWeekIsos,
+                                cellsMap: cells,
+                                filenameBase: rosterViewMode === 'MONTH' ? `vcip-roster-${selectedMonthIso}` : `vcip-roster-week-${rosterWeekIsos[0]}`,
+                                isDraft: false,
+                                showFairnessCols: false
+                              })}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-green-600 hover:bg-green-500 text-white text-[11px] font-extrabold"
+                            >
+                              Share Image (WhatsApp)
+                            </button>
+                          </>
+                        )}
                       </div>
                       {wkndAutoCapture && rosterViewMode !== 'YEAR' && (
                         <button type="button" onClick={() => handleAutoCaptureApplyNow(rosterWeekStartIso, addDaysIso(rosterWeekStartIso, 6))} className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-[11px] font-extrabold">Capture {wkndMaxHc}–{wkndMinHc} HC</button>
@@ -4360,12 +5181,12 @@
                     {rosterViewMode === 'YEAR' ? (
                       <YearlyCalendarBoard year={selectedYear} calendarYears={calendarYears} onChangeYear={(yr) => { setSelectedYear(yr); setHolidayYear(yr); setYearlySyncYear(yr); }} onAddYear={(yr) => handleAddCalendarYear(yr, true)} cells={cells} rosterAgents={rosterAgents} holidaysMap={holidaysMap} todayIso={istNow.iso} minHc={planMinHc} isDark={isDark} isFetching={isFetchingHolidays} yearlyAutoFetch={yearlyAutoFetch} onToggleAutoFetch={setYearlyAutoFetch} onAutoFetchYear={(yr) => handleAutoFetchHolidays(yr, { applyToRoster: true })} onOpenAddYearlyModal={() => { setYearlySyncYear(selectedYear); setShowYearlyCalModal(true); }} onJumpToMonth={(mIso) => { setSelectedMonthIso(mIso); setRosterViewMode('MONTH'); }} onJumpToDate={(iso) => { setSelectedMonthIso(iso.slice(0, 7)); setRosterWeekStartIso(getMondayIso(iso)); setRosterViewMode('WEEK'); }} onOpenHolidaySchedule={handleOpenHolidaySchedule} />
                     ) : rosterViewMode === 'WEEK' ? (
-                      <PublishedRosterBoard weekTitle={`Week · ${formatIsoToPortalDate(rosterWeekIsos[0])} to ${formatIsoToPortalDate(rosterWeekIsos[6])}`} weekIsos={rosterWeekIsos} publishedByLabel={publishedByLabel} publishedAtStr={lastSyncStr} rosterAgents={rosterAgents} cells={cells} currentViewerKey={loggedInAdmin && loggedInAdmin.inRoster !== false ? getAgentKey(loggedInAdmin) : ''} isAdmin={true} isDark={isDark} minHc={planMinHc} holidaysMap={holidaysMap} onOpenHolidaySchedule={handleOpenHolidaySchedule} onRestoreDateBaseline={handleRestoreDateFromBaseline} onCellChange={handleCellChange} onClickAgentName={(ag) => setActiveDateAgent(ag)} onOpenFillWeek={() => handleQuickFillBlankWeek(rosterWeekStartIso)} onRemoveWeek={() => handleClearWeek(rosterWeekIsos)} onPublishNew={() => { setPublishError(''); setShowPublishModal(true); }} lastChangeEntry={lastRosterChange} onViewHistory={() => setActiveTab('History')} />
+                      <PublishedRosterBoard weekTitle={`Week · ${formatIsoToPortalDate(rosterWeekIsos[0])} to ${formatIsoToPortalDate(rosterWeekIsos[6])}`} weekIsos={rosterWeekIsos} publishedByLabel={publishedByLabel} publishedAtStr={lastSyncStr} rosterAgents={rosterAgents} cells={cells} currentViewerKey={loggedInAdmin && loggedInAdmin.inRoster !== false ? getAgentKey(loggedInAdmin) : ''} isAdmin={true} isDark={isDark} minHc={planMinHc} holidaysMap={holidaysMap} onOpenHolidaySchedule={handleOpenHolidaySchedule} onRestoreDateBaseline={handleRestoreDateFromBaseline} onCellChange={handleCellChange} onClickAgentName={(ag) => setActiveDateAgent(ag)} onOpenFillWeek={() => handleQuickFillBlankWeek(rosterWeekStartIso)} onRemoveWeek={() => handleClearWeek(rosterWeekIsos)} onPublishNew={() => { setPublishError(''); setShowPublishModal(true); }} onCopySheet={() => handleCopyRosterForSheet(rosterWeekIsos, cells, `Week ${formatIsoToShortDmy(rosterWeekIsos[0])}`)} onDownloadSheet={() => handleDownloadRosterCsv(rosterWeekIsos, cells, `vcip-roster-week-${rosterWeekIsos[0]}`, `Week ${formatIsoToShortDmy(rosterWeekIsos[0])}`)} onShareWhatsApp={() => openShareModal({ title: `Week · ${formatIsoToPortalDate(rosterWeekIsos[0])} – ${formatIsoToPortalDate(rosterWeekIsos[6])}`, subtitle: `${rosterAgents.length} Agents · Published ${lastSyncStr}`, isos: rosterWeekIsos, cellsMap: cells, filenameBase: `vcip-roster-week-${rosterWeekIsos[0]}`, isDraft: false, showFairnessCols: false })} lastChangeEntry={lastRosterChange} onViewHistory={() => setActiveTab('History')} />
                     ) : (
                       <div className="space-y-4">
                         <MonthlyPagesBar selectedMonthIso={selectedMonthIso} onChangeMonthIso={setSelectedMonthIso} isDark={isDark} />
                         {selectedMonthWeeks.map((wk) => (
-                          <PublishedRosterBoard key={wk.weekNum} weekTitle={`${wk.label} · ${formatIsoToPortalDate(wk.startIso)} to ${formatIsoToPortalDate(wk.endIso)}`} weekIsos={wk.dates} publishedByLabel={publishedByLabel} publishedAtStr={lastSyncStr} rosterAgents={rosterAgents} cells={cells} currentViewerKey={loggedInAdmin && loggedInAdmin.inRoster !== false ? getAgentKey(loggedInAdmin) : ''} isAdmin={true} isDark={isDark} minHc={planMinHc} holidaysMap={holidaysMap} onOpenHolidaySchedule={handleOpenHolidaySchedule} onRestoreDateBaseline={handleRestoreDateFromBaseline} onCellChange={handleCellChange} onClickAgentName={(ag) => setActiveDateAgent(ag)} onOpenFillWeek={() => handleQuickFillBlankWeek(getMondayIso(wk.startIso))} onRemoveWeek={() => handleClearWeek(wk.dates)} lastChangeEntry={wk.weekNum === 1 ? lastRosterChange : null} onViewHistory={wk.weekNum === 1 ? () => setActiveTab('History') : null} />
+                          <PublishedRosterBoard key={wk.weekNum} weekTitle={`${wk.label} · ${formatIsoToPortalDate(wk.startIso)} to ${formatIsoToPortalDate(wk.endIso)}`} weekIsos={wk.dates} publishedByLabel={publishedByLabel} publishedAtStr={lastSyncStr} rosterAgents={rosterAgents} cells={cells} currentViewerKey={loggedInAdmin && loggedInAdmin.inRoster !== false ? getAgentKey(loggedInAdmin) : ''} isAdmin={true} isDark={isDark} minHc={planMinHc} holidaysMap={holidaysMap} onOpenHolidaySchedule={handleOpenHolidaySchedule} onRestoreDateBaseline={handleRestoreDateFromBaseline} onCellChange={handleCellChange} onClickAgentName={(ag) => setActiveDateAgent(ag)} onOpenFillWeek={() => handleQuickFillBlankWeek(getMondayIso(wk.startIso))} onRemoveWeek={() => handleClearWeek(wk.dates)} onCopySheet={() => handleCopyRosterForSheet(wk.dates, cells, `${wk.label} (${formatIsoToShortDmy(wk.startIso)})`)} onDownloadSheet={() => handleDownloadRosterCsv(wk.dates, cells, `vcip-roster-${wk.startIso}`, `${wk.label}`)} onShareWhatsApp={() => openShareModal({ title: `${wk.label} · ${formatIsoToPortalDate(wk.startIso)} – ${formatIsoToPortalDate(wk.endIso)}`, subtitle: `${rosterAgents.length} Agents · Published ${lastSyncStr}`, isos: wk.dates, cellsMap: cells, filenameBase: `vcip-roster-${wk.startIso}`, isDraft: false, showFairnessCols: false })} lastChangeEntry={wk.weekNum === 1 ? lastRosterChange : null} onViewHistory={wk.weekNum === 1 ? () => setActiveTab('History') : null} />
                         ))}
                       </div>
                     )}
@@ -4606,13 +5427,14 @@
                     }, 0);
                   }, 0);
                   const expectedWoForRange = Math.max(1, Math.round((previewIsos.length / 7) * 2));
+                  const fairness = simplePlanDraft ? computeFairnessMetrics(simplePlanDraft.cells, rosterAgents, previewIsos) : null;
 
                   return (
                     <div className="space-y-4">
                       <div className={`rounded-3xl border p-5 space-y-4 shadow-sm ${cardCls}`}>
                         <div>
                           <h2 className="text-xl font-black">Auto-Plan</h2>
-                          <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Pick start/end dates, set weekday WO slots &amp; weekend working HC, select 2 consecutive or split Week Off dates below, and apply the draft.</p>
+                          <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Fair rotating Sat/Sun Week Offs · <strong>2 Checkers on Weekdays (Mon–Fri)</strong> · <strong>1 Checker on Weekends (Sat–Sun)</strong> · Verbal 2/split WO overrides supported below.</p>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
@@ -4657,12 +5479,53 @@
                                 <span className={`px-2 py-0.5 rounded-lg border ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>Lowest: {stats.minDayHc} HC</span>
                                 <span className={`px-2 py-0.5 rounded-lg border ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>Avg: {stats.avgDayHc} HC</span>
                                 <span className={`px-2 py-0.5 rounded-lg border ${stats.daysBelowMin > 0 ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 text-amber-800 dark:text-amber-200' : 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 text-emerald-800 dark:text-emerald-200'}`}>Weekdays below {planMinHc}: {stats.daysBelowMin}</span>
+                                <span className={`px-2 py-0.5 rounded-lg border ${isDark ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>2C Mon–Fri · 1C Sat–Sun</span>
+                                {fairness && (
+                                  <>
+                                    <span className={`px-2 py-0.5 rounded-lg border ${fairness.fairWknd ? (isDark ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200' : 'bg-emerald-50 border-emerald-200 text-emerald-800') : (isDark ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800')}`}>
+                                      Wknd WO: {fairness.wkndMin}–{fairness.wkndMax}/agent {fairness.fairWknd ? '✓' : ''}
+                                    </span>
+                                    <span className={`px-2 py-0.5 rounded-lg border ${fairness.fairChecker ? (isDark ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200' : 'bg-emerald-50 border-emerald-200 text-emerald-800') : (isDark ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800')}`}>
+                                      Checkers: {fairness.cMin}–{fairness.cMax}/agent {fairness.fairChecker ? '✓' : ''}
+                                    </span>
+                                  </>
+                                )}
                                 {manualOverrideCount > 0 && (
                                   <span className="px-2 py-0.5 rounded-lg border bg-indigo-50 dark:bg-indigo-500/20 border-indigo-300 dark:border-indigo-500/40 text-indigo-800 dark:text-indigo-200">Manual overrides: {manualOverrideCount}</span>
                                 )}
                               </div>
                             </div>
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleCopyRosterForSheet(previewIsos, simplePlanDraft.cells, `Draft ${bounds.scopeLabel}`)}
+                                className={`px-2.5 py-2 rounded-xl border text-xs font-extrabold ${btnSec}`}
+                              >
+                                Copy Sheet
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadRosterCsv(previewIsos, simplePlanDraft.cells, `vcip-draft-${bounds.startIso}`, `Draft ${bounds.scopeLabel}`)}
+                                className={`px-2.5 py-2 rounded-xl border text-xs font-extrabold ${btnSec}`}
+                              >
+                                CSV
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openShareModal({
+                                  title: `Draft Roster · ${formatIsoToPortalDate(bounds.startIso)} – ${formatIsoToPortalDate(bounds.endIso)}`,
+                                  subtitle: `${rosterAgents.length} Agents · 2C Mon–Fri · 1C Sat–Sun · Wknd WO ${fairness ? `${fairness.wkndMin}–${fairness.wkndMax}` : ''}/agent`,
+                                  isos: previewIsos,
+                                  cellsMap: simplePlanDraft.cells,
+                                  filenameBase: `vcip-draft-${bounds.startIso}`,
+                                  isDraft: true,
+                                  showFairnessCols: true
+                                })}
+                                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-white text-xs font-extrabold"
+                              >
+                                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.86 9.86 0 0 0 4.79 1.22h.01c5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.79 14.23c-.24.68-1.42 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.93-4.37-.14-.2-1.18-1.57-1.18-2.99 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.77-.36h.55c.18 0 .42-.07.65.5.24.58.82 2 .89 2.15.07.14.12.31.02.5-.1.2-.15.32-.29.49-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.75 1.24 1.61 2.01 1.11.99 2.04 1.3 2.33 1.44.29.15.46.12.63-.07.17-.2.73-.85.92-1.14.2-.29.39-.24.65-.14.27.1 1.69.8 1.98.94.29.15.48.22.55.34.07.12.07.7-.17 1.38z" /></svg>
+                                <span>WhatsApp</span>
+                              </button>
                               {manualOverrideCount > 0 && (
                                 <button type="button" onClick={handleResetPlanManual} className={`px-3 py-2 rounded-xl border text-xs font-extrabold ${btnSec}`}>Reset Manual</button>
                               )}
@@ -4915,7 +5778,7 @@
                             <table className="w-full min-w-[680px] text-left border-collapse text-xs">
                               <thead>
                                 <tr className={`border-b text-[10px] ${isDark ? 'bg-slate-800/60 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>
-                                  <th className="py-2.5 px-4 font-extrabold uppercase tracking-wider w-[200px] sticky left-0 z-10 bg-inherit">Agent (WO)</th>
+                                  <th className="py-2.5 px-4 font-extrabold uppercase tracking-wider w-[238px] sticky left-0 z-10 bg-inherit">Agent (WO · Wknd · C)</th>
                                   {previewIsos.map((iso) => {
                                     const dt = parseIsoUtc(iso);
                                     const isWknd = dt.getUTCDay() === 0 || dt.getUTCDay() === 6;
@@ -4931,16 +5794,18 @@
                               <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-100'}`}>
                                 {rosterAgents.map((ag) => {
                                   const k = getAgentKey(ag);
-                                  const agentWoCnt = previewIsos.filter((iso) => simplePlanDraft.cells[k] && simplePlanDraft.cells[k][iso] === 'WO').length;
-                                  const woBalanced = agentWoCnt === expectedWoForRange;
+                                  const fRow = (fairness && fairness.byAgent[k]) || { wo: 0, wkndWo: 0, satWo: 0, sunWo: 0, c: 0 };
+                                  const woBalanced = fRow.wo === expectedWoForRange;
                                   return (
                                     <tr key={k}>
                                       <td className={`py-2 px-4 sticky left-0 z-10 font-extrabold text-[11px] whitespace-nowrap ${isDark ? 'bg-slate-900' : 'bg-white'}`}>
                                         <div className="flex items-center justify-between gap-2">
                                           <span>{ag.empName}</span>
-                                          <span className={`px-1.5 py-0.5 rounded-md text-[9px] font-black tabular-nums ${woBalanced ? (isDark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-50 text-emerald-800') : (isDark ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-100 text-amber-900')}`}>
-                                            {agentWoCnt} WO
-                                          </span>
+                                          <div className="flex items-center gap-1 tabular-nums text-[9px] font-black">
+                                            <span title="Total Week Offs" className={`px-1.5 py-0.5 rounded-md ${woBalanced ? (isDark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-50 text-emerald-800') : (isDark ? 'bg-amber-500/20 text-amber-300' : 'bg-amber-100 text-amber-900')}`}>{fRow.wo}W</span>
+                                            <span title={`Weekend WOs (${fRow.satWo} Sat, ${fRow.sunWo} Sun)`} className={`px-1.5 py-0.5 rounded-md ${isDark ? 'bg-rose-500/20 text-rose-200' : 'bg-rose-50 text-rose-800'}`}>{fRow.wkndWo}Wk</span>
+                                            <span title="Total Checker shifts" className={`px-1.5 py-0.5 rounded-md ${isDark ? 'bg-amber-500/20 text-amber-200' : 'bg-amber-100 text-amber-900'}`}>{fRow.c}C</span>
+                                          </div>
                                         </div>
                                       </td>
                                       {previewIsos.map((iso) => {
@@ -5304,7 +6169,8 @@
                         <input type="email" value={a.email || ''} placeholder="email@razorpay.com" onFocus={() => { emailEditStartRef.current[k] = a.email || ''; }} onChange={(e) => setAgents((prev) => prev.map((x) => getAgentKey(x) === k ? { ...x, email: e.target.value } : x))} onBlur={(e) => { const v = normalizeEmail(e.target.value); setAgents((prev) => prev.map((x) => getAgentKey(x) === k ? { ...x, email: v } : x)); if (v !== emailEditStartRef.current[k]) recordHistory({ category: 'TEAM', summary: `Updated email for ${a.empName}`, oldVal: emailEditStartRef.current[k] || '—', newVal: v || '—' }); }} className={`flex-1 min-w-[170px] px-2.5 py-1.5 rounded-xl border ${inputCls}`} />
                         <label className="inline-flex items-center gap-1 font-bold"><input type="checkbox" checked={Boolean(a.isAdmin)} onChange={() => setAgents((prev) => prev.map((x) => getAgentKey(x) === k ? { ...x, isAdmin: !x.isAdmin } : x))} />Admin</label>
                         <label className="inline-flex items-center gap-1 font-bold"><input type="checkbox" checked={a.inRoster !== false} onChange={() => setAgents((prev) => prev.map((x) => getAgentKey(x) === k ? { ...x, inRoster: x.inRoster === false } : x))} />Roster</label>
-                        {k !== 'RZP6291' && <button type="button" onClick={() => { setAgents((prev) => prev.filter((x) => getAgentKey(x) !== k)); recordHistory({ category: 'TEAM', summary: `Removed ${a.empName} (${k})` }); }} className="text-red-500 font-black px-1.5">✕</button>}
+                        {a.inRoster === false && <span className={`px-1.5 py-0.5 rounded text-[9px] font-black ${isDark ? 'bg-indigo-500/20 text-indigo-300' : 'bg-indigo-50 text-indigo-700'}`}>Off-Roster</span>}
+                        {k !== 'RZP6291' && k !== 'RZP2406' && <button type="button" onClick={() => { setAgents((prev) => prev.filter((x) => getAgentKey(x) !== k)); recordHistory({ category: 'TEAM', summary: `Removed ${a.empName} (${k})` }); }} className="text-red-500 font-black px-1.5">✕</button>}
                       </div>
                     );
                   })}
@@ -5650,6 +6516,78 @@
                     <button type="button" onClick={async () => { await handlePopulateFullYearToRoster(yearlySyncYear, 'AUTO_PLAN_BLANKS'); setShowYearlyCalModal(false); }} className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-extrabold">Auto-Plan Blank Days ({yearlySyncYear})</button>
                   </div>
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* Share Roster Image to WhatsApp Modal */}
+          {showShareModal && shareTarget && (
+            <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setShowShareModal(false)}>
+              <div onClick={(e) => e.stopPropagation()} className={`max-w-4xl w-full max-h-[90vh] overflow-y-auto nice-scroll rounded-3xl border p-5 sm:p-6 space-y-4 shadow-2xl text-xs ${cardCls}`}>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-green-600 dark:text-green-400">
+                      <span>WhatsApp Share &amp; Roster Image</span>
+                    </div>
+                    <h2 className="text-lg font-black mt-0.5">{shareTarget.title}</h2>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <div className={`inline-flex rounded-xl border p-0.5 ${isDark ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-slate-100'}`}>
+                      <button type="button" onClick={() => setShareDarkCard(false)} className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold ${!shareDarkCard ? 'bg-indigo-600 text-white' : ''}`}>Light Card</button>
+                      <button type="button" onClick={() => setShareDarkCard(true)} className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold ${shareDarkCard ? 'bg-indigo-600 text-white' : ''}`}>Dark Card</button>
+                    </div>
+                    <button type="button" onClick={() => setShowShareModal(false)} className={`px-3 py-1.5 rounded-xl border font-bold ${btnSec}`}>Close</button>
+                  </div>
+                </div>
+
+                {/* Live Crisp PNG Preview */}
+                <div className={`rounded-2xl border p-3 overflow-x-auto nice-scroll flex items-center justify-center min-h-[200px] ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+                  {shareGenerating ? (
+                    <div className="font-bold opacity-70 py-10">Rendering high-resolution roster image…</div>
+                  ) : sharePreviewUrl ? (
+                    <img src={sharePreviewUrl} alt={shareTarget.title} className="max-w-full h-auto rounded-xl shadow-md" />
+                  ) : (
+                    <div className="font-bold text-red-500 py-8">Preview unavailable.</div>
+                  )}
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!shareBlob}
+                    onClick={handleShareToWhatsApp}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white font-extrabold shadow-sm"
+                  >
+                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.86 9.86 0 0 0 4.79 1.22h.01c5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2zm5.79 14.23c-.24.68-1.42 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.93-4.37-.14-.2-1.18-1.57-1.18-2.99 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.77-.36h.55c.18 0 .42-.07.65.5.24.58.82 2 .89 2.15.07.14.12.31.02.5-.1.2-.15.32-.29.49-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.75 1.24 1.61 2.01 1.11.99 2.04 1.3 2.33 1.44.29.15.46.12.63-.07.17-.2.73-.85.92-1.14.2-.29.39-.24.65-.14.27.1 1.69.8 1.98.94.29.15.48.22.55.34.07.12.07.7-.17 1.38z" /></svg>
+                    <span>Share to WhatsApp</span>
+                  </button>
+                  <button type="button" disabled={!shareBlob} onClick={handleDownloadSharePng} className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-extrabold">
+                    ⬇ Download PNG
+                  </button>
+                  <button type="button" disabled={!shareBlob} onClick={handleCopySharePng} className={`px-3.5 py-2.5 rounded-xl border font-extrabold disabled:opacity-50 ${btnSec}`}>
+                    {shareCopiedImg ? 'Copied PNG ✓' : 'Copy Image'}
+                  </button>
+                  <button type="button" onClick={handleCopyWhatsAppText} className={`px-3.5 py-2.5 rounded-xl border font-extrabold ${btnSec}`}>
+                    {shareCopiedText ? 'Copied Text ✓' : 'Copy Text Summary'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyRosterForSheet(shareTarget.isos || [], shareTarget.cellsMap || {}, shareTarget.title)}
+                    className={`px-3.5 py-2.5 rounded-xl border font-extrabold ${btnSec}`}
+                  >
+                    Copy for Sheet
+                  </button>
+                </div>
+
+                <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  On phones, <strong>Share to WhatsApp</strong> attaches the image directly. On desktop, it downloads the PNG, copies the formatted text summary, and opens WhatsApp Web so you can attach the image cleanly.
+                </p>
+
+                <details className={`rounded-2xl border p-3 ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                  <summary className="font-extrabold cursor-pointer">Preview WhatsApp Text Summary</summary>
+                  <pre className="mt-2 whitespace-pre-wrap font-mono text-[10.5px] opacity-85 max-h-48 overflow-y-auto nice-scroll">{shareWhatsAppText}</pre>
+                </details>
               </div>
             </div>
           )}
