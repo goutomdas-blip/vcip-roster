@@ -2097,12 +2097,26 @@
         } else {
           const needsBuildRefresh = forceReset || localStorage.getItem(STORAGE_KEYS.BUILD_REFRESH) !== '1';
           if (needsBuildRefresh) {
-            localStorage.setItem(STORAGE_KEYS.AGENTS, JSON.stringify(buildDefaultAgents()));
-            localStorage.setItem(STORAGE_KEYS.CELLS, JSON.stringify(buildDefaultCells()));
+            // Preserve existing saved shifts (e.g. unpublished Jan 2027 edits in Chrome) unless ?reset=1 is used
+            const savedAgents = forceReset ? null : safeParseJson(localStorage.getItem(STORAGE_KEYS.AGENTS), null);
+            const savedCells = forceReset ? null : safeParseJson(localStorage.getItem(STORAGE_KEYS.CELLS), null);
+            const hasSavedCells = savedCells && typeof savedCells === 'object' && Object.keys(savedCells).length > 0;
+            const nextAgents = (Array.isArray(savedAgents) && savedAgents.length > 0)
+              ? normalizeLoadedAgents(savedAgents)
+              : buildDefaultAgents();
+            const nextCells = hasSavedCells
+              ? stripRemovedAgentsFromCells(savedCells)
+              : buildDefaultCells();
+            localStorage.setItem(STORAGE_KEYS.AGENTS, JSON.stringify(nextAgents));
+            localStorage.setItem(STORAGE_KEYS.CELLS, JSON.stringify(nextCells));
             localStorage.setItem(STORAGE_KEYS.HOLIDAYS, JSON.stringify(buildDefaultHolidays()));
             localStorage.setItem(STORAGE_KEYS.YEARLY_AUTO_SYNC_MODE, 'BADGES_ONLY');
-            localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(buildInitialHistoryFromSnapshot()));
-            localStorage.setItem(STORAGE_KEYS.LAST_SYNC, BASELINE_PUBLISHED_LABEL);
+            if (forceReset || !localStorage.getItem(STORAGE_KEYS.HISTORY)) {
+              localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(buildInitialHistoryFromSnapshot()));
+            }
+            if (!hasSavedCells || forceReset) {
+              localStorage.setItem(STORAGE_KEYS.LAST_SYNC, BASELINE_PUBLISHED_LABEL);
+            }
             localStorage.setItem(STORAGE_KEYS.BUILD_REFRESH, '1');
             localStorage.setItem(STORAGE_KEYS.TOPPED_UP, '1');
           } else {
@@ -4295,6 +4309,12 @@
         recordHistory({ category: 'RESET', summary: 'Reset browser cache to published baseline roster' });
         showToast('Refreshed to latest published roster.');
       }, [clearUnpublished, recordHistory, showToast]);
+
+      // Build embedded team snapshot payload (never stores passcode or GitHub token)
+      const buildPublishedSnapshotPayload = useCallback((extraHistoryEntry) => {
+        const now = getIstDateParts(new Date());
+        return {
+          version: Date.now(),
           publishedAt: `${now.dmy} ${now.timeStr.slice(0, 5)} IST`,
           publishedBy: loggedInAdmin ? loggedInAdmin.empName : 'Admin',
           agents: agents.filter((a) => !isAgentRemoved(a)),
