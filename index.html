@@ -2971,12 +2971,14 @@
 
       // Auto-Plan & Verbal Week Off Controls
       const [planStartIso, setPlanStartIso] = useState(() => getMondayIso(addDaysIso(istNow.iso, 3)));
-      const [planEndIso, setPlanEndIso] = useState(() => addDaysIso(getMondayIso(addDaysIso(istNow.iso, 3)), 13));
+      const [planEndIso, setPlanEndIso] = useState(() => addDaysIso(getMondayIso(addDaysIso(istNow.iso, 3)), 6));
       const [planMinHc, setPlanMinHc] = useState(5);
       const [weekdayWoSlots, setWeekdayWoSlots] = useState(2);
       const [weekendWorkingHc, setWeekendWorkingHc] = useState(4);
       const [planSeed, setPlanSeed] = useState(0);
       const [appliedDraftId, setAppliedDraftId] = useState('');
+      const [clearAfterPlanEnd, setClearAfterPlanEnd] = useState(false);
+      const [confirmClearFuture, setConfirmClearFuture] = useState(false);
       const [manualDraftOverrides, setManualDraftOverrides] = useState({}); // key -> { iso: code }
       const [verbalNotes, setVerbalNotes] = useState([]); // [{ id, agentKey, agentName, label, note }]
       const [verbalMode, setVerbalMode] = useState('SET2'); // SET2 | MOVE1
@@ -3591,6 +3593,46 @@
         showToast('Week cleared (click Undo anytime to restore).');
       }, [rosterAgents, pushUndo, markUnpublished, recordHistory, showToast]);
 
+      const handleClearShiftsAfter = useCallback((cutoffIso) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(cutoffIso || '')) return;
+        const prevCells = cellsRef.current || {};
+        const next = JSON.parse(JSON.stringify(prevCells));
+        const diffList = []; let clearedCount = 0;
+        const touchedDates = new Set();
+        rosterAgents.forEach((a) => {
+          const k = getAgentKey(a);
+          if (!next[k]) return;
+          Object.keys(next[k]).forEach((iso) => {
+            if (iso > cutoffIso) {
+              const oldVal = String(next[k][iso] || '').toUpperCase();
+              if (oldVal) {
+                delete next[k][iso];
+                clearedCount++;
+                touchedDates.add(iso);
+                if (diffList.length < 30) diffList.push({ agentKey: k, agentName: a.empName, iso, oldVal, newVal: '-' });
+              }
+            }
+          });
+        });
+        if (clearedCount === 0) {
+          setConfirmClearFuture(false);
+          showToast(`No shifts exist after ${formatIsoToDmy(cutoffIso)}.`);
+          return;
+        }
+        const sortedDates = Array.from(touchedDates).sort();
+        const rangeStr = `${formatIsoToShortDmy(sortedDates[0])} - ${formatIsoToShortDmy(sortedDates[sortedDates.length - 1])}`;
+        pushUndo(`Clear shifts after ${formatIsoToShortDmy(cutoffIso)}`);
+        setCells(next);
+        setConfirmClearFuture(false);
+        markUnpublished();
+        recordHistory({
+          category: 'BULK',
+          summary: `Cleared ${clearedCount} future shift(s) after ${formatIsoToDmy(cutoffIso)} (${rangeStr})`,
+          affectedDate: sortedDates[0], changesCount: clearedCount, changes: diffList
+        });
+        showToast(`Cleared ${clearedCount} shift(s) (${rangeStr}). Click Publish Live so agents see the update!`);
+      }, [rosterAgents, pushUndo, markUnpublished, recordHistory, showToast]);
+
       const handleQuickFillBlankWeek = useCallback((monIso) => {
         const endIso = addDaysIso(monIso, 6);
         const draft = generateBalancedScheduleForRange(rosterAgents, monIso, endIso, planMinHc, { weekdayWoSlots, weekendWorkingHc });
@@ -3758,11 +3800,11 @@
         showToast(`Moved WO for ${getAgentNameByKey(agKey)}.`);
       }, [simplePlanDraft, verbalAgentKey, rosterAgents, verbalMoveFromIso, verbalMoveToIso, verbalNoteText, getAgentNameByKey, showToast]);
 
-      const handleApplyDraft = useCallback((draft) => {
+      const handleApplyDraft = useCallback((draft, clearAfterEnd = false) => {
         if (!draft || !draft.cells) return;
         const prevCells = cellsRef.current || {};
         const next = JSON.parse(JSON.stringify(prevCells));
-        const diffList = []; let changedCount = 0;
+        const diffList = []; let changedCount = 0; let clearedAfterCount = 0;
         Object.entries(draft.cells).forEach(([k, isoMap]) => {
           if (!next[k]) next[k] = {};
           Object.entries(isoMap).forEach(([iso, code]) => {
@@ -3774,21 +3816,45 @@
             next[k][iso] = code;
           });
         });
+        if (clearAfterEnd && draft.endIso) {
+          rosterAgents.forEach((a) => {
+            const k = getAgentKey(a);
+            if (!next[k]) return;
+            Object.keys(next[k]).forEach((iso) => {
+              if (iso > draft.endIso) {
+                const oldVal = String(next[k][iso] || '').toUpperCase();
+                if (oldVal) {
+                  delete next[k][iso];
+                  clearedAfterCount++;
+                  changedCount++;
+                  if (diffList.length < 30) diffList.push({ agentKey: k, agentName: a.empName, iso, oldVal, newVal: '-' });
+                }
+              }
+            });
+          });
+        }
         pushUndo(`Apply Auto-Plan (${draft.scopeLabel})`);
         setCells(next);
         setAppliedDraftId(draft.id);
         setSelectedMonthIso(draft.startIso.slice(0, 7));
         setRosterWeekStartIso(getMondayIso(draft.startIso));
+        setClearAfterPlanEnd(false);
+        setConfirmClearFuture(false);
         markUnpublished();
         const analytics = computeDraftAnalytics(draft, rosterAgents, planMinHc);
         const noteStr = verbalNotes.length ? ` · Verbal WOs: ${verbalNotes.map((v) => `${v.agentName} ${v.label}`).slice(0, 4).join('; ')}` : '';
+        const clearNote = clearedAfterCount > 0 ? ` · Cleared ${clearedAfterCount} shift(s) after ${formatIsoToDmy(draft.endIso)}` : '';
         recordHistory({
           category: 'PLAN',
           summary: `Applied Auto-Plan (${draft.scopeLabel})`,
-          details: `${changedCount} shift(s) · Lowest: ${analytics.minDayHc} HC · Avg: ${analytics.avgDayHc} HC · 2C Wkday / 1C Wknd${noteStr}`,
+          details: `${changedCount} shift(s) · Lowest: ${analytics.minDayHc} HC · Avg: ${analytics.avgDayHc} HC · 2C Wkday / 1C Wknd${clearNote}${noteStr}`,
           affectedDate: draft.startIso, changesCount: changedCount, changes: diffList
         });
-        showToast(`Applied Auto-Plan (${draft.scopeLabel}) - click Publish Live so agents see it!`);
+        showToast(
+          clearedAfterCount > 0
+            ? `Applied ${draft.scopeLabel} & cleared ${clearedAfterCount} shift(s) after ${formatIsoToShortDmy(draft.endIso)} - click Publish Live!`
+            : `Applied Auto-Plan (${draft.scopeLabel}) - click Publish Live so agents see it!`
+        );
       }, [rosterAgents, planMinHc, verbalNotes, pushUndo, markUnpublished, recordHistory, getAgentNameByKey, showToast]);
 
       const handleAutoCaptureApplyNow = useCallback((customStartIso, customEndIso) => {
@@ -4514,6 +4580,39 @@
       const selectedMonthWeeks = useMemo(() => getWeeksInMonth(selectedMonthIso), [selectedMonthIso]);
       const rosterWeekIsos = useMemo(() => Array.from({ length: 7 }, (_, i) => addDaysIso(rosterWeekStartIso, i)), [rosterWeekStartIso]);
 
+      const futureCellsAfterPlanEnd = useMemo(() => {
+        const cutoff = planEndIso >= planStartIso ? planEndIso : planStartIso;
+        const datesSet = new Set();
+        let count = 0;
+        rosterAgents.forEach((a) => {
+          const map = cells[getAgentKey(a)] || {};
+          Object.entries(map).forEach(([iso, code]) => {
+            if (code && iso > cutoff) {
+              datesSet.add(iso);
+              count++;
+            }
+          });
+        });
+        const dates = Array.from(datesSet).sort();
+        return { cutoff, count, dates, firstIso: dates[0] || '', lastIso: dates[dates.length - 1] || '' };
+      }, [cells, rosterAgents, planStartIso, planEndIso]);
+
+      const rosterDateBounds = useMemo(() => {
+        let minIso = '';
+        let maxIso = '';
+        rosterAgents.forEach((a) => {
+          const map = cells[getAgentKey(a)] || {};
+          Object.entries(map).forEach(([iso, code]) => {
+            if (!code) return;
+            if (!minIso || iso < minIso) minIso = iso;
+            if (!maxIso || iso > maxIso) maxIso = iso;
+          });
+        });
+        return { minIso, maxIso };
+      }, [cells, rosterAgents]);
+
+      useEffect(() => { setConfirmClearFuture(false); }, [planEndIso]);
+
       const cardCls = isDark ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200';
       const btnSec = isDark ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50';
       const inputCls = isDark ? 'bg-slate-950 border-slate-700 text-slate-100 placeholder-slate-500' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400';
@@ -5135,6 +5234,7 @@
                 {activeTab === 'Plan' && (() => {
                   const stats = simplePlanDraft ? computeDraftAnalytics(simplePlanDraft, rosterAgents, planMinHc) : null;
                   const manualOverrideCount = Object.values(manualDraftOverrides || {}).reduce((acc, m) => acc + Object.keys(m || {}).length, 0);
+                  const planRangeDays = getDatesInRange(planStartIso, planEndIso >= planStartIso ? planEndIso : planStartIso).length;
                   const capacity = weekdayWoSlots * 5 + Math.max(0, rosterAgents.length - weekendWorkingHc) * 2;
                   const needed = rosterAgents.length * 2;
                   const activeAgentKey = verbalAgentKey || (rosterAgents[0] ? getAgentKey(rosterAgents[0]) : '');
@@ -5148,19 +5248,60 @@
                   return (
                     <div className="space-y-4">
                       <div className={`rounded-3xl border p-5 space-y-4 shadow-sm ${cardCls}`}>
-                        <div>
-                          <h2 className="text-xl font-black">Auto-Plan</h2>
-                          <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                            Fair Sat/Sun Week Offs · <strong>2 Checkers</strong> on weekdays (Mon-Fri) · <strong>1 Checker</strong> on weekends (Sat-Sun).
-                          </p>
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <h2 className="text-xl font-black">Auto-Plan</h2>
+                            <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                              Fair Sat/Sun Week Offs · <strong>2 Checkers</strong> on weekdays (Mon-Fri) · <strong>1 Checker</strong> on weekends (Sat-Sun).
+                            </p>
+                          </div>
+                          <div className={`inline-flex rounded-xl border p-0.5 ${isDark ? 'border-slate-700 bg-slate-950' : 'border-slate-200 bg-slate-100'}`}>
+                            {[
+                              { days: 7, offset: 6, label: '1 Week' },
+                              { days: 14, offset: 13, label: '2 Weeks' },
+                              { days: 28, offset: 27, label: '4 Weeks' }
+                            ].map((pr) => (
+                              <button
+                                key={pr.days}
+                                type="button"
+                                onClick={() => setPlanEndIso(addDaysIso(planStartIso, pr.offset))}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition ${planRangeDays === pr.days ? 'bg-indigo-600 text-white shadow-sm' : (isDark ? 'text-slate-300' : 'text-slate-600')}`}
+                              >
+                                {pr.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-                          <label className="space-y-1"><span className="font-extrabold block">Start Date</span><input type="date" value={planStartIso} onChange={(e) => { if (e.target.value) setPlanStartIso(e.target.value); }} className={`w-full px-3 py-2 rounded-xl border font-bold ${inputCls}`} /></label>
-                          <label className="space-y-1"><span className="font-extrabold block">End Date</span><input type="date" value={planEndIso} min={planStartIso} onChange={(e) => { if (e.target.value) setPlanEndIso(e.target.value); }} className={`w-full px-3 py-2 rounded-xl border font-bold ${inputCls}`} /></label>
+                          <label className="space-y-1"><span className="font-extrabold block">Start Date</span><input type="date" value={planStartIso} onChange={(e) => { const v = e.target.value; if (!v) return; setPlanStartIso(v); if (planEndIso < v) setPlanEndIso(addDaysIso(v, 6)); }} className={`w-full px-3 py-2 rounded-xl border font-bold ${inputCls}`} /></label>
+                          <label className="space-y-1"><span className="font-extrabold flex items-center justify-between"><span>End Date</span><span className="text-[10px] text-indigo-600 dark:text-indigo-400 tabular-nums">{planRangeDays}d</span></span><input type="date" value={planEndIso} min={planStartIso} onChange={(e) => { if (e.target.value) setPlanEndIso(e.target.value); }} className={`w-full px-3 py-2 rounded-xl border font-bold ${inputCls}`} /></label>
                           <label className="space-y-1"><span className="font-extrabold block">Alert Below HC</span><input type="number" min="1" max={Math.max(1, rosterAgents.length)} value={planMinHc} onChange={(e) => setPlanMinHc(Number(e.target.value) || 5)} className={`w-full px-3 py-2 rounded-xl border font-bold tabular-nums ${inputCls}`} /></label>
                           <label className="space-y-1"><span className="font-extrabold block">Weekday WO slots</span><input type="number" min="0" max={Math.max(0, rosterAgents.length)} value={weekdayWoSlots} onChange={(e) => setWeekdayWoSlots(Math.max(0, Number(e.target.value) || 0))} className={`w-full px-3 py-2 rounded-xl border font-bold tabular-nums ${inputCls}`} /></label>
                           <label className="space-y-1"><span className="font-extrabold block">Weekend working HC</span><input type="number" min="1" max={Math.max(1, rosterAgents.length)} value={weekendWorkingHc} onChange={(e) => setWeekendWorkingHc(Math.max(1, Number(e.target.value) || 4))} className={`w-full px-3 py-2 rounded-xl border font-bold tabular-nums ${inputCls}`} /></label>
                         </div>
+                        {futureCellsAfterPlanEnd.count > 0 && (
+                          <div className="rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-amber-950 dark:text-amber-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-[11px]">
+                            <div className="space-y-1">
+                              <div className="font-extrabold">
+                                Extra shifts already saved after {formatIsoToDmy(futureCellsAfterPlanEnd.cutoff)}: {formatIsoToDmy(futureCellsAfterPlanEnd.firstIso)} - {formatIsoToDmy(futureCellsAfterPlanEnd.lastIso)} ({futureCellsAfterPlanEnd.dates.length} day(s) · {futureCellsAfterPlanEnd.count} cells)
+                              </div>
+                              <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                                <input type="checkbox" checked={clearAfterPlanEnd} onChange={(e) => setClearAfterPlanEnd(e.target.checked)} className="accent-amber-600" />
+                                <span>Also clear shifts after {formatIsoToShortDmy(futureCellsAfterPlanEnd.cutoff)} when clicking Apply</span>
+                              </label>
+                            </div>
+                            {!confirmClearFuture ? (
+                              <button type="button" onClick={() => setConfirmClearFuture(true)} className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-extrabold shrink-0">
+                                Clear {formatIsoToShortDmy(futureCellsAfterPlanEnd.firstIso)}-{formatIsoToShortDmy(futureCellsAfterPlanEnd.lastIso)} Now
+                              </button>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 shrink-0">
+                                <button type="button" onClick={() => handleClearShiftsAfter(futureCellsAfterPlanEnd.cutoff)} className="px-3 py-1.5 rounded-xl bg-red-600 text-white text-[11px] font-extrabold">Confirm Clear</button>
+                                <button type="button" onClick={() => setConfirmClearFuture(false)} className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold ${btnSec}`}>No</button>
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {capacity < needed && (
                           <div className="rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-amber-900 dark:text-amber-200 px-3 py-2 text-[11px] font-semibold">
                             Note: {rosterAgents.length} agents &times; 2 WO = {needed} WO slots/week, while current settings allow {capacity}. Extra WOs spill to Mon-Fri so everyone keeps 2 Week Offs.
@@ -5175,6 +5316,7 @@
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-black uppercase">Draft Preview</span>
                                 <h3 className="text-base font-black">{simplePlanDraft.scopeLabel}</h3>
+                                <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">({simplePlanDraft.days.length} days)</span>
                               </div>
                               <div className="flex flex-wrap gap-1.5 text-[10px] font-bold tabular-nums">
                                 <span className={`px-2 py-0.5 rounded-full border ${btnSec}`}>Lowest: {stats.minDayHc} HC</span>
@@ -5189,7 +5331,7 @@
                               <button type="button" onClick={() => openShareModal({ title: `Draft · ${simplePlanDraft.scopeLabel}`, subtitle: `2C Weekdays · 1C Weekends · ${rosterAgents.length} Agents`, isos: simplePlanDraft.days, cellsMap: simplePlanDraft.cells, filenameBase: `vcip-draft-${simplePlanDraft.startIso}` })} className="px-3 py-1.5 rounded-xl bg-green-600 hover:bg-green-500 text-white text-[11px] font-extrabold">WhatsApp Image</button>
                               <button type="button" onClick={() => { setManualDraftOverrides({}); setVerbalNotes([]); }} className={`px-3 py-1.5 rounded-xl border text-[11px] font-bold ${btnSec}`}>Reset Manual{manualOverrideCount > 0 ? ` (${manualOverrideCount})` : ''}</button>
                               <button type="button" onClick={() => setPlanSeed((s) => s + 1)} className={`px-3 py-1.5 rounded-xl border text-[11px] font-bold ${btnSec}`}>&#8635; Shuffle</button>
-                              <button type="button" onClick={() => handleApplyDraft(simplePlanDraft)} className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold">Apply Draft to Roster</button>
+                              <button type="button" onClick={() => handleApplyDraft(simplePlanDraft, clearAfterPlanEnd)} className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold">{clearAfterPlanEnd && futureCellsAfterPlanEnd.count > 0 ? 'Apply & Clear Future' : 'Apply Draft to Roster'}</button>
                             </div>
                           </div>
 
@@ -5919,6 +6061,35 @@
                   </div>
                   {cloudMeta.publishedAt && <span className="text-[10px] font-bold opacity-80">Last live: {cloudMeta.publishedAt}</span>}
                 </div>
+
+                {rosterDateBounds.maxIso && (
+                  <div className={`rounded-2xl border px-3.5 py-2.5 space-y-1.5 text-[11px] ${
+                    futureCellsAfterPlanEnd.count > 0
+                      ? (isDark ? 'bg-amber-500/10 border-amber-500/35 text-amber-200' : 'bg-amber-50 border-amber-300 text-amber-950')
+                      : (isDark ? 'bg-slate-950/50 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700')
+                  }`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span>Roster dates to publish: <strong className="tabular-nums">{formatIsoToDmy(rosterDateBounds.minIso)} - {formatIsoToDmy(rosterDateBounds.maxIso)}</strong></span>
+                      {futureCellsAfterPlanEnd.count > 0 && (
+                        !confirmClearFuture ? (
+                          <button type="button" onClick={() => setConfirmClearFuture(true)} className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-extrabold">
+                            Clear {formatIsoToShortDmy(futureCellsAfterPlanEnd.firstIso)}-{formatIsoToShortDmy(futureCellsAfterPlanEnd.lastIso)}
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1">
+                            <button type="button" onClick={() => handleClearShiftsAfter(futureCellsAfterPlanEnd.cutoff)} className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[10px] font-extrabold">Confirm Clear</button>
+                            <button type="button" onClick={() => setConfirmClearFuture(false)} className={`px-2 py-1 rounded-lg border text-[10px] font-bold ${btnSec}`}>No</button>
+                          </span>
+                        )
+                      )}
+                    </div>
+                    {futureCellsAfterPlanEnd.count > 0 && (
+                      <div className="text-[10px] opacity-85">
+                        Includes {futureCellsAfterPlanEnd.count} shift(s) ({futureCellsAfterPlanEnd.dates.length} day(s)) after your Auto-Plan End Date ({formatIsoToDmy(futureCellsAfterPlanEnd.cutoff)}).
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {cloudError && (
                   <div className="rounded-2xl border border-red-300 bg-red-50 dark:bg-red-500/15 text-red-800 dark:text-red-200 p-3 font-semibold space-y-2">
