@@ -939,7 +939,8 @@
       return out;
     }
 
-    function rebalanceDraftCheckers(cellsMap, rosterAgents, isos) {
+    // Rebalance Checkers (2C weekdays, 1C weekends) while strictly honoring manual M / C / WO / Leave overrides
+    function rebalanceDraftCheckers(cellsMap, rosterAgents, isos, overridesMap = {}) {
       const keys = (rosterAgents || []).map((a) => getAgentKey(a));
       const n = keys.length;
       if (!n) return cellsMap;
@@ -952,13 +953,29 @@
       isos.forEach((iso, idx) => {
         const dow = parseIsoUtc(iso).getUTCDay();
         const isWknd = dow === 0 || dow === 6;
-        const working = keys.filter((k) => {
-          const c = String((next[k] && next[k][iso]) || '').toUpperCase();
-          return c === 'M' || c === 'C' || c === 'P';
-        });
-        const numC = resolveFairCheckerCount(working.length, isWknd);
         const prevIso = addDaysIso(iso, -1);
-        const ranked = working.slice().sort((ka, kb) => {
+
+        const lockedCheckers = [];
+        const lockedMakers = [];
+        const flexWorking = [];
+
+        keys.forEach((k) => {
+          const ov = overridesMap && overridesMap[k] ? String(overridesMap[k][iso] || '').toUpperCase() : '';
+          const cur = String((next[k] && next[k][iso]) || '').toUpperCase();
+          if (ov === 'C') {
+            lockedCheckers.push(k);
+          } else if (ov === 'M') {
+            lockedMakers.push(k);
+          } else if (ov === 'WORK' || (!ov && (cur === 'M' || cur === 'C' || cur === 'P'))) {
+            flexWorking.push(k);
+          }
+        });
+
+        const totalWorking = lockedCheckers.length + lockedMakers.length + flexWorking.length;
+        const desiredC = resolveFairCheckerCount(totalWorking, isWknd);
+        const neededFromFlex = Math.max(0, desiredC - lockedCheckers.length);
+
+        const rankedFlex = flexWorking.slice().sort((ka, kb) => {
           const conA = lastCheckerIso[ka] === prevIso ? 1 : 0;
           const conB = lastCheckerIso[kb] === prevIso ? 1 : 0;
           if (conA !== conB) return conA - conB;
@@ -966,10 +983,24 @@
           if (checkerTotal[ka] !== checkerTotal[kb]) return checkerTotal[ka] - checkerTotal[kb];
           return ((keys.indexOf(ka) + idx) % n) - ((keys.indexOf(kb) + idx) % n);
         });
-        const cSet = new Set(ranked.slice(0, numC));
-        working.forEach((k) => {
+        const chosenFlexC = new Set(rankedFlex.slice(0, neededFromFlex));
+
+        lockedCheckers.forEach((k) => {
           if (!next[k]) next[k] = {};
-          if (cSet.has(k)) {
+          next[k][iso] = 'C';
+          checkerTotal[k]++;
+          if (isWknd) checkerWknd[k]++;
+          lastCheckerIso[k] = iso;
+        });
+
+        lockedMakers.forEach((k) => {
+          if (!next[k]) next[k] = {};
+          next[k][iso] = 'M';
+        });
+
+        flexWorking.forEach((k) => {
+          if (!next[k]) next[k] = {};
+          if (chosenFlexC.has(k)) {
             next[k][iso] = 'C';
             checkerTotal[k]++;
             if (isWknd) checkerWknd[k]++;
@@ -3641,22 +3672,33 @@
         if (hasOverrides) {
           Object.entries(manualDraftOverrides).forEach(([k, map]) => {
             if (!merged[k]) merged[k] = {};
-            Object.entries(map).forEach(([iso, code]) => { merged[k][iso] = code; });
+            Object.entries(map).forEach(([iso, code]) => { merged[k][iso] = code === 'WORK' ? 'M' : code; });
           });
         }
-        const rebalanced = hasOverrides ? rebalanceDraftCheckers(merged, rosterAgents, days) : merged;
+        const rebalanced = hasOverrides ? rebalanceDraftCheckers(merged, rosterAgents, days, manualDraftOverrides) : merged;
         return { id: `draft-${startIso}-${endIso}-${planSeed}`, startIso, endIso, days, scopeLabel, cells: rebalanced };
       }, [resolvePlanDateBounds, rosterAgents, basePlanCells, manualDraftOverrides, planSeed]);
 
-      const handleToggleDraftCell = useCallback((agentKey, iso) => {
-        if (!simplePlanDraft || !simplePlanDraft.cells) return;
-        const cur = String((simplePlanDraft.cells[agentKey] && simplePlanDraft.cells[agentKey][iso]) || '').toUpperCase();
-        const nextVal = cur === 'WO' ? 'M' : 'WO';
+      // Set an explicit shift override (Maker, Checker, WO, or Leave) directly from a Draft Preview pill, or reset to Auto
+      const handleSetDraftCell = useCallback((agentKey, iso, newCode) => {
+        if (!newCode) return;
+        if (newCode === '__AUTO__') {
+          setManualDraftOverrides((prev) => {
+            const agMap = { ...(prev[agentKey] || {}) };
+            delete agMap[iso];
+            const next = { ...prev };
+            if (Object.keys(agMap).length === 0) delete next[agentKey];
+            else next[agentKey] = agMap;
+            return next;
+          });
+          return;
+        }
+        const clean = String(newCode).toUpperCase();
         setManualDraftOverrides((prev) => ({
           ...prev,
-          [agentKey]: { ...(prev[agentKey] || {}), [iso]: nextVal }
+          [agentKey]: { ...(prev[agentKey] || {}), [iso]: clean }
         }));
-      }, [simplePlanDraft]);
+      }, []);
 
       const handleApplyVerbalSet2 = useCallback(() => {
         if (!simplePlanDraft) return;
@@ -3671,7 +3713,7 @@
           if (verbalReplaceOther) {
             scopeDates.forEach((iso) => {
               const cur = String((simplePlanDraft.cells[agKey] && simplePlanDraft.cells[agKey][iso]) || '').toUpperCase();
-              if (cur === 'WO' && !pickedSet.has(iso)) agMap[iso] = 'M';
+              if (cur === 'WO' && !pickedSet.has(iso)) agMap[iso] = 'WORK';
             });
           }
           pickedSet.forEach((iso) => { agMap[iso] = 'WO'; });
@@ -3702,7 +3744,7 @@
         }
         setManualDraftOverrides((prev) => ({
           ...prev,
-          [agKey]: { ...(prev[agKey] || {}), [verbalMoveFromIso]: 'M', [verbalMoveToIso]: 'WO' }
+          [agKey]: { ...(prev[agKey] || {}), [verbalMoveFromIso]: 'WORK', [verbalMoveToIso]: 'WO' }
         }));
         setVerbalNotes((prev) => [{
           id: `VN-${Date.now()}`,
@@ -5092,6 +5134,7 @@
                 {/* ---- TAB 5: AUTO-PLAN (FAIR SAT/SUN WO + 2C WKDAY / 1C WKND + VERBAL SPLIT/2 WO) ---- */}
                 {activeTab === 'Plan' && (() => {
                   const stats = simplePlanDraft ? computeDraftAnalytics(simplePlanDraft, rosterAgents, planMinHc) : null;
+                  const manualOverrideCount = Object.values(manualDraftOverrides || {}).reduce((acc, m) => acc + Object.keys(m || {}).length, 0);
                   const capacity = weekdayWoSlots * 5 + Math.max(0, rosterAgents.length - weekendWorkingHc) * 2;
                   const needed = rosterAgents.length * 2;
                   const activeAgentKey = verbalAgentKey || (rosterAgents[0] ? getAgentKey(rosterAgents[0]) : '');
@@ -5144,7 +5187,7 @@
                               <button type="button" onClick={() => handleCopyRosterForSheet(simplePlanDraft.days, simplePlanDraft.cells, 'Draft Roster')} className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold ${btnSec}`}>Copy Sheet</button>
                               <button type="button" onClick={() => handleDownloadRosterCsv(simplePlanDraft.days, simplePlanDraft.cells, `vcip-draft-${simplePlanDraft.startIso}`, 'Draft Roster')} className={`px-3 py-1.5 rounded-xl border text-[11px] font-extrabold ${btnSec}`}>Download CSV</button>
                               <button type="button" onClick={() => openShareModal({ title: `Draft · ${simplePlanDraft.scopeLabel}`, subtitle: `2C Weekdays · 1C Weekends · ${rosterAgents.length} Agents`, isos: simplePlanDraft.days, cellsMap: simplePlanDraft.cells, filenameBase: `vcip-draft-${simplePlanDraft.startIso}` })} className="px-3 py-1.5 rounded-xl bg-green-600 hover:bg-green-500 text-white text-[11px] font-extrabold">WhatsApp Image</button>
-                              <button type="button" onClick={() => { setManualDraftOverrides({}); setVerbalNotes([]); }} className={`px-3 py-1.5 rounded-xl border text-[11px] font-bold ${btnSec}`}>Reset Manual</button>
+                              <button type="button" onClick={() => { setManualDraftOverrides({}); setVerbalNotes([]); }} className={`px-3 py-1.5 rounded-xl border text-[11px] font-bold ${btnSec}`}>Reset Manual{manualOverrideCount > 0 ? ` (${manualOverrideCount})` : ''}</button>
                               <button type="button" onClick={() => setPlanSeed((s) => s + 1)} className={`px-3 py-1.5 rounded-xl border text-[11px] font-bold ${btnSec}`}>&#8635; Shuffle</button>
                               <button type="button" onClick={() => handleApplyDraft(simplePlanDraft)} className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold">Apply Draft to Roster</button>
                             </div>
@@ -5240,6 +5283,9 @@
                           </div>
 
                           {/* Draft Preview Table */}
+                          <div className="text-[11px] font-semibold opacity-75">
+                            Tip: Click any shift pill below to pick <strong>Maker (M)</strong>, <strong>Checker (C)</strong>, <strong>Week Off (WO)</strong>, or Leave — manual picks stay locked while remaining Checkers rebalance automatically.
+                          </div>
                           <div className="overflow-x-auto nice-scroll rounded-2xl border border-slate-200 dark:border-slate-800">
                             <table className="w-full min-w-[760px] text-xs text-left border-collapse">
                               <thead>
@@ -5273,9 +5319,28 @@
                                         const edited = Boolean(manualDraftOverrides[k] && manualDraftOverrides[k][iso]);
                                         return (
                                           <td key={iso} className={`p-1 text-center border-l ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
-                                            <button type="button" onClick={() => handleToggleDraftCell(k, iso)} title="Click to toggle WO / Working" className={`w-full py-1 rounded-lg border text-[10px] font-black transition ${meta ? (isDark ? meta.badgeDark : meta.badgeLight) : ''} ${edited ? 'ring-2 ring-indigo-500' : ''}`}>
-                                              {code}{edited ? '•' : ''}
-                                            </button>
+                                            <div className={`relative w-full min-w-[44px] py-1 px-1 rounded-lg border text-[10px] font-black transition text-center hover:brightness-95 focus-within:ring-2 focus-within:ring-indigo-500 ${meta ? (isDark ? meta.badgeDark : meta.badgeLight) : (isDark ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-600')} ${edited ? 'ring-2 ring-indigo-500' : ''}`}>
+                                              <span>{code || '-'}{edited ? '•' : ''}</span>
+                                              <select
+                                                aria-label={`${a.empName} ${formatIsoToDmy(iso)}`}
+                                                title="Click to pick Maker (M), Checker (C), Week Off (WO), or Leave"
+                                                value={code}
+                                                onChange={(e) => handleSetDraftCell(k, iso, e.target.value)}
+                                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                                              >
+                                                <option value="M">M · Maker</option>
+                                                <option value="C">C · Checker</option>
+                                                <option value="WO">WO · Week Off</option>
+                                                <option value="SL">SL · Sick Leave</option>
+                                                <option value="PL">PL · Privilege Leave</option>
+                                                <option value="TR">TR · Training</option>
+                                                <option value="HD">HD · Half Day</option>
+                                                <option value="MH">MH · Mandatory Hol.</option>
+                                                <option value="OH">OH · Optional Hol.</option>
+                                                {code === 'P' && <option value="P">P · Present</option>}
+                                                {edited && <option value="__AUTO__">↺ Reset cell to Auto</option>}
+                                              </select>
+                                            </div>
                                           </td>
                                         );
                                       })}
