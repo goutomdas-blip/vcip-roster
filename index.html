@@ -31,7 +31,7 @@
   <!-- Optional Static Backup Snapshot Slot -->
   <script id="vcip-published-snapshot">window.__VCIP_SNAPSHOT__ = null;</script>
   <!-- Optional Live Cloud Sync Config Slot (used once on external static hosts) -->
-  <script id="vcip-cloud-config">window.__VCIP_CLOUD_CONFIG__ = null;</script>
+  <script id="vcip-cloud-config">window.__VCIP_CLOUD_CONFIG__ = {"apiKey":"AIzaSyC6LDpWHw_OAdCQXflH5G74gtsOkg80tfY","authDomain":"vcip-roster-cs-ops.firebaseapp.com","projectId":"vcip-roster-cs-ops","storageBucket":"vcip-roster-cs-ops.firebasestorage.app","messagingSenderId":"235405244499","appId":"1:235405244499:web:1ecb948ab654b44019aea6","measurementId":"G-CCC3MFGPGN"};</script>
 
   <!-- Live Cloud Sync SDK Bridge (real-time publishing across all agents & admins) -->
   <script type="module">
@@ -115,7 +115,8 @@
        - Exact verified 7-agent roster (08/12/2025 - 03/01/2027)
        - Legacy agents RZP8090 / RZP8248 / RZP8721 permanently removed
        - Off-Roster Admins: Abhishek Sharma R (RZP6291) & Shashidhar Ramamurthy (RZP2406)
-       - Live Dashboard Cloud Sync (real-time Publish Live without GitHub)
+       - Live Dashboard Cloud Sync (vcip-roster-cs-ops embedded, zero GitHub after setup)
+       - Firestore-safe recursive sanitizer (eliminates undefined field errors)
        - Fair Sat/Sun WO & exact 2C Mon-Fri / 1C Sat-Sun Auto-Plan
        - Verbal Set 2 / Split Week Off overrides + draft click-to-toggle
        - Copy for Sheet (TSV), Download CSV (BOM), WhatsApp PNG Image Share
@@ -425,7 +426,7 @@
       }
     }
 
-    // Resolve Live Cloud Sync config: injected runtime config first, then optional embedded external-host slot
+    // Resolve Live Cloud Sync config: injected runtime config first, then embedded external-host slot
     function getCloudConfig() {
       try {
         if (typeof __firebase_config !== 'undefined' && __firebase_config) {
@@ -495,6 +496,23 @@
         return 'Invalid apiKey in the config snippet. Re-copy the web app config from Project Settings -> General.';
       }
       return rawMsg;
+    }
+
+    // Recursively strip undefined keys and non-finite numbers so Firestore setDoc() never rejects payloads
+    function sanitizeForFirestore(val) {
+      if (val === undefined || val === null) return null;
+      if (typeof val === 'string' || typeof val === 'boolean') return val;
+      if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+      if (Array.isArray(val)) return val.filter((item) => item !== undefined).map((item) => sanitizeForFirestore(item));
+      if (typeof val === 'object') {
+        const out = {};
+        Object.keys(val).forEach((k) => {
+          const v = val[k];
+          if (v !== undefined) out[k] = sanitizeForFirestore(v);
+        });
+        return out;
+      }
+      return String(val);
     }
 
     const BOOT_HAS_EMBEDDED_CLOUD_CONFIG = Boolean(getCloudConfig());
@@ -881,7 +899,6 @@
           }
         });
 
-        // Balance weekday HC against safeMinHc only if non-locked surplus exists
         wkStart = addDaysIso(wkStart, 7);
         w++;
       }
@@ -1736,7 +1753,7 @@
             newVal: String((c && c.newVal) || '-')
           }))
         : [];
-      return {
+      const entry = {
         id: `HIST-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
         tsMs: Date.now(),
         iso: String((opts && opts.iso) || now.iso),
@@ -1751,11 +1768,12 @@
         targetAgentKey: String((opts && opts.targetAgentKey) || ''),
         targetAgentName: String((opts && opts.targetAgentName) || ''),
         affectedDate: String((opts && opts.affectedDate) || ''),
-        oldVal: opts && opts.oldVal !== undefined ? String(opts.oldVal) : undefined,
-        newVal: opts && opts.newVal !== undefined ? String(opts.newVal) : undefined,
         changesCount: Number((opts && opts.changesCount !== undefined) ? opts.changesCount : cleanChanges.length) || 0,
         changes: cleanChanges
       };
+      if (opts && opts.oldVal !== undefined) entry.oldVal = String(opts.oldVal);
+      if (opts && opts.newVal !== undefined) entry.newVal = String(opts.newVal);
+      return entry;
     }
 
     function normalizeHistoryList(rawList) {
@@ -1763,26 +1781,38 @@
       return rawList
         .filter((h) => h && typeof h === 'object' && h.summary)
         .slice(0, MAX_HISTORY_ENTRIES)
-        .map((h) => ({
-          id: String(h.id || `HIST-${Math.random().toString(36).slice(2, 9)}`),
-          tsMs: Number(h.tsMs) || 0,
-          iso: String(h.iso || ''),
-          dmy: String(h.dmy || ''),
-          timeStr: String(h.timeStr || ''),
-          actorName: String(h.actorName || 'System'),
-          actorId: String(h.actorId || ''),
-          actorRole: String(h.actorRole || 'System'),
-          category: HIST_CATEGORY_META[h.category] ? h.category : 'CELL',
-          summary: String(h.summary || ''),
-          details: String(h.details || ''),
-          targetAgentKey: String(h.targetAgentKey || ''),
-          targetAgentName: String(h.targetAgentName || ''),
-          affectedDate: String(h.affectedDate || ''),
-          oldVal: h.oldVal !== undefined ? String(h.oldVal) : undefined,
-          newVal: h.newVal !== undefined ? String(h.newVal) : undefined,
-          changesCount: Number(h.changesCount) || (Array.isArray(h.changes) ? h.changes.length : 0),
-          changes: Array.isArray(h.changes) ? h.changes.slice(0, 30) : []
-        }));
+        .map((h) => {
+          const cleanChanges = Array.isArray(h.changes)
+            ? h.changes.slice(0, 30).map((c) => ({
+                agentKey: String((c && c.agentKey) || ''),
+                agentName: String((c && c.agentName) || ''),
+                iso: String((c && c.iso) || ''),
+                oldVal: String((c && c.oldVal) || '-'),
+                newVal: String((c && c.newVal) || '-')
+              }))
+            : [];
+          const entry = {
+            id: String(h.id || `HIST-${Math.random().toString(36).slice(2, 9)}`),
+            tsMs: Number(h.tsMs) || 0,
+            iso: String(h.iso || ''),
+            dmy: String(h.dmy || ''),
+            timeStr: String(h.timeStr || ''),
+            actorName: String(h.actorName || 'System'),
+            actorId: String(h.actorId || ''),
+            actorRole: String(h.actorRole || 'System'),
+            category: HIST_CATEGORY_META[h.category] ? h.category : 'CELL',
+            summary: String(h.summary || ''),
+            details: String(h.details || ''),
+            targetAgentKey: String(h.targetAgentKey || ''),
+            targetAgentName: String(h.targetAgentName || ''),
+            affectedDate: String(h.affectedDate || ''),
+            changesCount: Number(h.changesCount) || cleanChanges.length,
+            changes: cleanChanges
+          };
+          if (h.oldVal !== undefined) entry.oldVal = String(h.oldVal);
+          if (h.newVal !== undefined) entry.newVal = String(h.newVal);
+          return entry;
+        });
     }
 
     function buildInitialHistoryFromSnapshot() {
@@ -3255,9 +3285,9 @@
               const isInitial = !hasLoadedInitialMainRef.current;
               hasLoadedInitialMainRef.current = true;
 
-              if (isAdminUnlockedRef.current && hasUnpublishedRef.current && !isInitial) {
+              if (isAdminUnlockedRef.current && hasUnpublishedRef.current) {
                 setPendingCloudMain(data);
-                showToast(`New live roster published by ${data.publishedBy || 'Admin'} - click Load Latest to sync.`);
+                if (!isInitial) showToast(`New live roster published by ${data.publishedBy || 'Admin'} - click Load Latest to sync.`);
                 return;
               }
               applyCloudMainData(data);
@@ -3299,7 +3329,7 @@
         if (!user || !db || !sdk) return false;
         try {
           const reqRef = sdk.doc(db, 'artifacts', getCloudAppId(), 'public', 'data', 'vcip_roster', 'roster_requests');
-          await sdk.setDoc(reqRef, { updatedAt: Date.now(), items: (Array.isArray(nextList) ? nextList : []).slice(0, 200) });
+          await sdk.setDoc(reqRef, sanitizeForFirestore({ updatedAt: Date.now(), items: (Array.isArray(nextList) ? nextList : []).slice(0, 200) }));
           return true;
         } catch (err) {
           return false;
@@ -3334,14 +3364,14 @@
           if (approxBytes > 920000) throw new Error('Roster data exceeds 920 KB. Remove older unused years before publishing.');
 
           const totalCellsCount = Object.values(cleanCells).reduce((acc, m) => acc + (m ? Object.keys(m).length : 0), 0);
-          const curHist = historyRef.current || [];
-          const nextHist = silent ? curHist.slice(0, 150) : [buildHistoryEntry({
+          const curHist = normalizeHistoryList(historyRef.current || []);
+          const nextHist = silent ? curHist.slice(0, 150) : normalizeHistoryList([buildHistoryEntry({
             actorName: publisher, actorId: publisherId,
             actorRole: loggedInAdminRef.current && loggedInAdminRef.current.inRoster === false ? 'Off-Roster Admin' : 'Admin',
             category: 'PUBLISH',
             summary: `Published live to dashboard (${cleanAgents.filter((a) => a.inRoster !== false).length} roster agents)`,
             details: `${totalCellsCount} shift cells & ${(holidaysRef.current || []).length} holidays pushed live.`
-          }), ...curHist].slice(0, 150);
+          }), ...curHist].slice(0, 150));
 
           const appId = getCloudAppId();
           const mainRef = sdk.doc(db, 'artifacts', appId, 'public', 'data', 'vcip_roster', 'roster_main');
@@ -3349,7 +3379,7 @@
           const histRef = sdk.doc(db, 'artifacts', appId, 'public', 'data', 'vcip_roster', 'roster_history');
 
           lastSelfPublishVerRef.current = ver;
-          await sdk.setDoc(mainRef, {
+          await sdk.setDoc(mainRef, sanitizeForFirestore({
             version: ver,
             publishedAt: `${now.dmy} ${now.timeStr.slice(0, 5)} IST`,
             publishedBy: publisher, publishedById: publisherId,
@@ -3361,10 +3391,10 @@
             yearlyAutoSyncMode: String(yearlyAutoSyncModeRef.current || 'BADGES_ONLY'),
             sheetUrl: String(sheetUrlRef.current || '').trim(),
             lastSyncStr: pubLabel
-          });
+          }));
           await Promise.all([
-            sdk.setDoc(reqRef, { updatedAt: ver, items: (requestsRef.current || []).slice(0, 200) }),
-            sdk.setDoc(histRef, { updatedAt: ver, items: nextHist })
+            sdk.setDoc(reqRef, sanitizeForFirestore({ updatedAt: ver, items: (requestsRef.current || []).slice(0, 200) })),
+            sdk.setDoc(histRef, sanitizeForFirestore({ updatedAt: ver, items: normalizeHistoryList(nextHist) }))
           ]);
 
           lastAppliedCloudVerRef.current = ver;
@@ -4771,7 +4801,7 @@
                 {/* Live Sync Draft-Protection Banner */}
                 {pendingCloudMain && (
                   <div className={`rounded-2xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${isDark ? 'bg-sky-500/15 border-sky-500/35 text-sky-200' : 'bg-sky-50 border-sky-300 text-sky-950'}`}>
-                    <span className="font-bold">New live roster published by <strong>{pendingCloudMain.publishedBy || 'Admin'}</strong> ({pendingCloudMain.publishedAt || 'just now'}).</span>
+                    <span className="font-bold">Live roster found from <strong>{pendingCloudMain.publishedBy || 'Admin'}</strong> ({pendingCloudMain.publishedAt || 'just now'}). Click Load Latest to sync, or Publish Live to overwrite with this browser.</span>
                     <div className="flex gap-1.5">
                       <button type="button" onClick={handleApplyPendingCloudMain} className="px-3 py-1 rounded-xl bg-sky-600 text-white text-[11px] font-extrabold">Load Latest</button>
                       <button type="button" onClick={() => setPendingCloudMain(null)} className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold ${btnSec}`}>Keep My Draft</button>
@@ -5844,7 +5874,7 @@
                       {isPublishing ? 'Publishing Live...' : 'Publish Roster Live Now'}
                     </button>
 
-                    {/* Shown ONLY once when connected via pasted config on github.io before embedding into index.html */}
+                    {/* Shown ONLY if connected via pasted config without embedding into index.html */}
                     {!BOOT_HAS_EMBEDDED_CLOUD_CONFIG && getCloudConfig() && (
                       <div className={`rounded-2xl border p-3.5 space-y-2.5 ${isDark ? 'bg-sky-500/10 border-sky-500/35 text-sky-100' : 'bg-sky-50 border-sky-200 text-sky-950'}`}>
                         <div className="font-extrabold text-[11px] uppercase tracking-wider text-sky-700 dark:text-sky-300">Final Step (Only Once Ever)</div>
